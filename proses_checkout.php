@@ -17,8 +17,12 @@ if (!isset($_SESSION['customer_logged_in']) || $_SESSION['customer_logged_in'] !
     exit;
 }
 
-// Read JSON input
-$input = json_decode(file_get_contents('php://input'), true);
+// Read input (supports multipart/form-data with 'payload' or raw application/json)
+if (isset($_POST['payload'])) {
+    $input = json_decode($_POST['payload'], true);
+} else {
+    $input = json_decode(file_get_contents('php://input'), true);
+}
 if (!$input) {
     echo json_encode(['success' => false, 'message' => 'Data tidak valid']);
     exit;
@@ -94,6 +98,7 @@ $distanceKm = 0.00;
 $shippingCost = 0;
 $customerLat = null;
 $customerLng = null;
+$uploadedProofFullPath = null;
 
 try {
     $db->beginTransaction();
@@ -139,14 +144,29 @@ try {
         $unitPrice = $product['harga'];
         $subtotal = $unitPrice * $item['quantity'];
         $subtotalAmount += $subtotal;
+        $itemNote = isset($item['note']) ? strip_tags(trim((string)$item['note'])) : '';
 
         $orderItems[] = [
             'kue_id' => $product['id'],
             'product_name' => $product['nama'],
             'quantity' => (int)$item['quantity'],
             'unit_price' => $unitPrice,
-            'subtotal' => $subtotal
+            'subtotal' => $subtotal,
+            'notes' => $itemNote !== '' ? $itemNote : null
         ];
+    }
+
+    // Handle optional QRIS payment proof upload
+    $paymentProofPath = null;
+    if ($paymentMethod === 'qris' && isset($_FILES['payment_proof']) && $_FILES['payment_proof']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $uploadResult = savePaymentProofFile($_FILES['payment_proof'], $orderCode);
+        if (!$uploadResult['success']) {
+            $db->rollBack();
+            echo json_encode(['success' => false, 'message' => $uploadResult['message']]);
+            exit;
+        }
+        $paymentProofPath = $uploadResult['path'];
+        $uploadedProofFullPath = __DIR__ . '/admin/uploads/' . $paymentProofPath;
     }
 
     // Total pembayaran akhir murni subtotal produk (Ongkir = Rp 0)
@@ -155,12 +175,12 @@ try {
     // Get customer_id
     $customerId = $_SESSION['customer_id'];
 
-    // Insert order (Self Pick-up + Jadwal Pengambilan)
+    // Insert order (Self Pick-up + Jadwal Pengambilan + Bukti Bayar)
     $stmt = $db->prepare("INSERT INTO orders (
         order_code, customer_id, customer_name, customer_phone, customer_address,
-        notes, total_amount, status, payment_method, pickup_date, pickup_time,
+        notes, total_amount, status, payment_method, payment_proof, pickup_date, pickup_time,
         delivery_type, distance_km, shipping_cost, customer_lat, customer_lng
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)");
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
     $stmt->execute([
         $orderCode,
@@ -171,6 +191,7 @@ try {
         $notes,
         $totalAmount,
         $paymentMethod,
+        $paymentProofPath,
         $pickupDate,
         $pickupTime,
         $deliveryType,
@@ -181,17 +202,20 @@ try {
     ]);
     $orderId = $db->lastInsertId();
 
-    // Insert order items and reduce stock
-    $insertItem = $db->prepare("INSERT INTO order_items (order_id, kue_id, product_name, quantity, unit_price, subtotal) VALUES (?, ?, ?, ?, ?, ?)");
+    // Insert order items (with per-item notes) and reduce stock
+    $insertItem = $db->prepare("INSERT INTO order_items (order_id, kue_id, product_name, quantity, unit_price, subtotal, notes) VALUES (?, ?, ?, ?, ?, ?, ?)");
     $updateStock = $db->prepare("UPDATE kue SET stok = stok - ? WHERE id = ? AND stok >= ?");
 
     foreach ($orderItems as $oi) {
-        $insertItem->execute([$orderId, $oi['kue_id'], $oi['product_name'], $oi['quantity'], $oi['unit_price'], $oi['subtotal']]);
+        $insertItem->execute([$orderId, $oi['kue_id'], $oi['product_name'], $oi['quantity'], $oi['unit_price'], $oi['subtotal'], $oi['notes']]);
 
         // Reduce stock
         $updateStock->execute([$oi['quantity'], $oi['kue_id'], $oi['quantity']]);
         if ($updateStock->rowCount() === 0) {
             $db->rollBack();
+            if ($uploadedProofFullPath && file_exists($uploadedProofFullPath)) {
+                @unlink($uploadedProofFullPath);
+            }
             echo json_encode(['success' => false, 'message' => "Stok '{$oi['product_name']}' berubah, silakan coba lagi"]);
             exit;
         }
@@ -207,14 +231,21 @@ try {
         'pickup_date' => $pickupDate,
         'pickup_time' => $pickupTime,
         'payment_method' => $paymentMethod,
+        'has_payment_proof' => ($paymentProofPath !== null),
         'message' => 'Pesanan berhasil dibuat'
     ]);
 
 } catch (PDOException $e) {
     if ($db->inTransaction()) $db->rollBack();
+    if ($uploadedProofFullPath && file_exists($uploadedProofFullPath)) {
+        @unlink($uploadedProofFullPath);
+    }
     echo json_encode(['success' => false, 'message' => 'Terjadi kesalahan server: ' . $e->getMessage()]);
 } catch (Exception $e) {
     if ($db->inTransaction()) $db->rollBack();
+    if ($uploadedProofFullPath && file_exists($uploadedProofFullPath)) {
+        @unlink($uploadedProofFullPath);
+    }
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 }
 ?>

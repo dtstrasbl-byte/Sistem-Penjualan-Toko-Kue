@@ -335,8 +335,8 @@ if (!$isLoggedIn):
                                     </div>
                                 </div>
 
-                                <!-- QRIS QR Code Display -->
-                                <div id="qrisSection" class="mt-4 animate-fadeIn">
+                                <!-- QRIS QR Code Display + Upload Bukti Bayar -->
+                                <div id="qrisSection" class="mt-4 animate-fadeIn space-y-4">
                                     <div class="bg-gradient-to-br from-purple-50 to-indigo-50 border-2 border-dashed border-purple-200 rounded-2xl p-6 text-center">
                                         <div class="inline-flex items-center gap-2 bg-purple-100 rounded-full px-4 py-1.5 mb-4">
                                             <i class="fas fa-qrcode text-purple-600 text-xs"></i>
@@ -348,6 +348,38 @@ if (!$isLoggedIn):
                                         </div>
                                         <p class="text-sm font-semibold text-gray-700">IDEW BAKERY</p>
                                         <p class="text-xs text-gray-500 mt-1">Scan menggunakan aplikasi e-wallet, mobile banking, atau aplikasi pembayaran yang mendukung QRIS</p>
+                                    </div>
+
+                                    <!-- Upload Bukti Pembayaran QRIS -->
+                                    <div class="bg-white border border-purple-200 rounded-2xl p-4">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <label class="text-sm font-bold text-gray-800 flex items-center gap-2" for="paymentProofInput">
+                                                <i class="fas fa-receipt text-purple-600"></i> Bukti Pembayaran QRIS
+                                            </label>
+                                            <span class="text-[11px] font-medium text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full">JPG/PNG/WEBP • Maks 5MB</span>
+                                        </div>
+                                        <p class="text-xs text-gray-500 mb-3">
+                                            Unggah screenshot/foto bukti bayar agar pesanan cepat diverifikasi admin. <em>(Jika belum sempat bayar sekarang, Anda tetap bisa mengunggahnya nanti di halaman Detail Pesanan).</em>
+                                        </p>
+
+                                        <label for="paymentProofInput" id="paymentProofDropzone"
+                                            class="flex flex-col items-center justify-center border-2 border-dashed border-gray-200 hover:border-purple-400 hover:bg-purple-50/40 rounded-xl p-4 cursor-pointer transition-all text-center">
+                                            <div id="paymentProofPlaceholder" class="py-2">
+                                                <div class="w-10 h-10 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center mx-auto mb-2">
+                                                    <i class="fas fa-cloud-upload-alt"></i>
+                                                </div>
+                                                <p class="text-xs font-semibold text-gray-700">Klik untuk memilih gambar bukti pembayaran</p>
+                                                <p class="text-[11px] text-gray-400 mt-0.5">Format JPG, JPEG, PNG, atau WEBP</p>
+                                            </div>
+                                            <div id="paymentProofPreviewWrap" class="hidden w-full">
+                                                <img id="paymentProofPreviewImg" src="" alt="Preview Bukti Bayar" class="max-h-48 mx-auto rounded-lg shadow-sm border border-gray-200 object-contain mb-2">
+                                                <p id="paymentProofFileName" class="text-xs font-semibold text-emerald-700 truncate"></p>
+                                            </div>
+                                        </label>
+                                        <input type="file" id="paymentProofInput" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="handlePaymentProofChange(this)">
+                                        <button type="button" id="btnRemoveProof" onclick="clearPaymentProof()" class="hidden mt-2 text-xs font-semibold text-red-600 hover:text-red-700 inline-flex items-center gap-1">
+                                            <i class="fas fa-times-circle"></i> Hapus gambar terpilih
+                                        </button>
                                     </div>
                                 </div>
 
@@ -432,6 +464,14 @@ if (!$isLoggedIn):
                 <p><i class="fas fa-store text-amber-600 mr-1.5"></i><strong>Lokasi Outlet:</strong> <?php echo htmlspecialchars($storeAddress); ?></p>
             </div>
 
+            <div id="successProofReminder" class="hidden bg-purple-50 border border-purple-200 rounded-2xl p-4 text-left text-xs text-purple-900 mb-6 flex items-start gap-2.5">
+                <i class="fas fa-info-circle text-purple-600 mt-0.5 text-sm flex-shrink-0"></i>
+                <div>
+                    <p class="font-bold mb-0.5">Belum Mengunggah Bukti Pembayaran QRIS</p>
+                    <p>Silakan unggah bukti transfer/QRIS Anda melalui tombol <strong>Pantau Status Pesanan</strong> di bawah agar admin dapat segera memproses pesanan.</p>
+                </div>
+            </div>
+
             <p class="text-sm text-gray-500 mb-8">Pantau proses pembuatan pesanan Anda di halaman <strong>Riwayat Pesanan</strong>. Anda dapat langsung mengambil pesanan ke outlet setelah status berubah menjadi <strong>Siap Diambil</strong>.</p>
 
             <div class="flex flex-col sm:flex-row gap-3 justify-center">
@@ -484,19 +524,30 @@ function renderCheckoutSummary() {
     let miniHtml = '';
     items.forEach(item => {
         const subtotal = item.harga * item.quantity;
+        const itemNote = (item.note || '').trim();
         html += `
-            <div class="checkout-summary-item flex items-center gap-4 py-4 border-b border-gray-50 last:border-0">
+            <div class="checkout-summary-item flex items-start gap-4 py-4 border-b border-gray-50 last:border-0">
                 <img src="admin/uploads/${escapeHtml(item.gambar)}" class="w-16 h-16 rounded-xl object-cover flex-shrink-0" alt="">
                 <div class="flex-1 min-w-0">
                     <h4 class="font-semibold text-gray-800 text-sm">${escapeHtml(item.nama)}</h4>
-                    <p class="text-xs text-gray-400">${item.quantity}x ${cart.formatPrice(item.harga)}</p>
+                    <p class="text-xs text-gray-400 mb-1.5">${item.quantity}x ${cart.formatPrice(item.harga)}</p>
+                    <div class="flex items-center gap-1.5 max-w-md bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1 focus-within:border-blue-400 focus-within:bg-white transition-colors">
+                        <i class="fas fa-pen text-[10px] text-gray-400"></i>
+                        <input type="text" value="${escapeHtml(itemNote)}"
+                            placeholder="Catatan untuk kue ini (opsional)..."
+                            onchange="updateCheckoutItemNote(${item.id}, this.value)"
+                            class="w-full bg-transparent text-xs text-gray-600 focus:outline-none">
+                    </div>
                 </div>
-                <span class="font-bold text-gray-800 text-sm whitespace-nowrap">${cart.formatPrice(subtotal)}</span>
+                <span class="font-bold text-gray-800 text-sm whitespace-nowrap pt-1">${cart.formatPrice(subtotal)}</span>
             </div>`;
         miniHtml += `
-            <div class="flex items-center justify-between text-sm">
-                <span class="text-gray-600 truncate mr-2">${escapeHtml(item.nama)} x${item.quantity}</span>
-                <span class="font-semibold text-gray-800 whitespace-nowrap">${cart.formatPrice(subtotal)}</span>
+            <div class="text-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-gray-600 truncate mr-2">${escapeHtml(item.nama)} x${item.quantity}</span>
+                    <span class="font-semibold text-gray-800 whitespace-nowrap">${cart.formatPrice(subtotal)}</span>
+                </div>
+                ${itemNote ? `<p class="text-[11px] text-amber-700 italic mt-0.5 truncate"><i class="fas fa-pen mr-1 text-[9px]"></i>${escapeHtml(itemNote)}</p>` : ''}
             </div>`;
     });
 
@@ -505,6 +556,58 @@ function renderCheckoutSummary() {
     document.getElementById('checkoutTotal').textContent = cart.formatPrice(cart.getTotal());
     updateTotals();
     updatePickupPreview();
+}
+
+function updateCheckoutItemNote(productId, note) {
+    cart.updateItemNote(productId, note);
+    renderCheckoutSummary();
+}
+
+function handlePaymentProofChange(input) {
+    const file = input.files && input.files[0];
+    const placeholder = document.getElementById('paymentProofPlaceholder');
+    const previewWrap = document.getElementById('paymentProofPreviewWrap');
+    const previewImg = document.getElementById('paymentProofPreviewImg');
+    const fileNameEl = document.getElementById('paymentProofFileName');
+    const removeBtn = document.getElementById('btnRemoveProof');
+
+    if (!file) {
+        clearPaymentProof();
+        return;
+    }
+
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+        alert('Format file tidak didukung. Gunakan gambar JPG, PNG, atau WEBP.');
+        clearPaymentProof();
+        return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+        alert('Ukuran file terlalu besar. Maksimal 5MB.');
+        clearPaymentProof();
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        previewImg.src = e.target.result;
+        fileNameEl.textContent = file.name + ' (' + (file.size / 1024).toFixed(0) + ' KB)';
+        placeholder.classList.add('hidden');
+        previewWrap.classList.remove('hidden');
+        removeBtn.classList.remove('hidden');
+    };
+    reader.readAsDataURL(file);
+}
+
+function clearPaymentProof() {
+    const input = document.getElementById('paymentProofInput');
+    if (input) input.value = '';
+    document.getElementById('paymentProofPlaceholder')?.classList.remove('hidden');
+    document.getElementById('paymentProofPreviewWrap')?.classList.add('hidden');
+    document.getElementById('btnRemoveProof')?.classList.add('hidden');
+    const previewImg = document.getElementById('paymentProofPreviewImg');
+    if (previewImg) previewImg.src = '';
 }
 
 function escapeHtml(text) {
@@ -605,12 +708,24 @@ function goToStep1() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function goToStep3(orderCode, pickupDate, pickupTime, paymentMethod) {
+function goToStep3(orderCode, pickupDate, pickupTime, paymentMethod, hasPaymentProof) {
     document.getElementById('sectionForm').classList.add('hidden');
     document.getElementById('sectionSuccess').classList.remove('hidden');
     document.getElementById('successOrderCode').textContent = orderCode;
     document.getElementById('successPickupSchedule').textContent = formatPickupSchedule(pickupDate, pickupTime);
-    document.getElementById('successPaymentLabel').textContent = paymentMethod === 'qris' ? 'QRIS' : 'Tunai (Bayar di Kasir Outlet)';
+
+    const reminderEl = document.getElementById('successProofReminder');
+    if (paymentMethod === 'qris') {
+        document.getElementById('successPaymentLabel').textContent = hasPaymentProof
+            ? 'QRIS (Bukti Pembayaran Terunggah)'
+            : 'QRIS (Menunggu Bukti Pembayaran)';
+        if (reminderEl) {
+            reminderEl.classList.toggle('hidden', !!hasPaymentProof);
+        }
+    } else {
+        document.getElementById('successPaymentLabel').textContent = 'Tunai (Bayar di Kasir Outlet)';
+        if (reminderEl) reminderEl.classList.add('hidden');
+    }
 
     const trackBtn = document.getElementById('btnTrackOrder');
     if (trackBtn) {
@@ -674,21 +789,29 @@ function submitCheckout() {
             id: item.id,
             nama: item.nama,
             harga: item.harga,
-            quantity: item.quantity
+            quantity: item.quantity,
+            note: (item.note || '').trim()
         }))
     };
 
+    const formData = new FormData();
+    formData.append('payload', JSON.stringify(data));
+    const proofInput = document.getElementById('paymentProofInput');
+    if (payment === 'qris' && proofInput && proofInput.files && proofInput.files[0]) {
+        formData.append('payment_proof', proofInput.files[0]);
+    }
+
     fetch('proses_checkout.php', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
+        body: formData
     })
     .then(res => res.json())
     .then(result => {
         if (result.success) {
             cart.clearCart();
+            clearPaymentProof();
             if (typeof updateCartBadges === 'function') updateCartBadges();
-            goToStep3(result.order_code, result.pickup_date, result.pickup_time, result.payment_method);
+            goToStep3(result.order_code, result.pickup_date, result.pickup_time, result.payment_method, result.has_payment_proof);
         } else {
             if (result.require_login) {
                 alert(result.message);
@@ -709,6 +832,15 @@ function submitCheckout() {
 
 document.addEventListener('DOMContentLoaded', function() {
     renderCheckoutSummary();
+    const orderNotesEl = document.getElementById('orderNotes');
+    if (orderNotesEl) {
+        if (!orderNotesEl.value) {
+            orderNotesEl.value = cart.getOrderNotes();
+        }
+        orderNotesEl.addEventListener('input', function() {
+            cart.saveOrderNotes(this.value);
+        });
+    }
     document.getElementById('pickupDate')?.addEventListener('change', updatePickupPreview);
     document.getElementById('pickupTime')?.addEventListener('change', updatePickupPreview);
 });

@@ -1,5 +1,8 @@
 <!-- Cart Widget: Floating Button + Slide-out Panel -->
 <!-- Include cart.js before this file -->
+<?php if (isset($db) && function_exists('getStoreWhatsApp')): ?>
+<script>window.STORE_WHATSAPP = <?php echo json_encode(getStoreWhatsApp($db)); ?>;</script>
+<?php endif; ?>
 <script src="js/cart.js"></script>
 
 <style>
@@ -228,7 +231,38 @@
         font-size: 13px;
         color: #3b82f6;
         font-weight: 600;
+        margin-bottom: 6px;
+    }
+
+    .cart-item-note-wrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
         margin-bottom: 8px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 4px 8px;
+        transition: border-color 0.2s, background 0.2s;
+    }
+
+    .cart-item-note-wrap:focus-within {
+        border-color: #3b82f6;
+        background: #ffffff;
+    }
+
+    .cart-item-note-input {
+        width: 100%;
+        border: none;
+        background: transparent;
+        font-size: 12px;
+        color: #475569;
+        font-family: 'Inter', sans-serif;
+        padding: 0;
+    }
+
+    .cart-item-note-input:focus {
+        outline: none;
     }
 
     .cart-item-controls {
@@ -561,12 +595,20 @@
 
         items.forEach(item => {
             const subtotal = item.harga * item.quantity;
+            const itemNote = item.note ? escapeHtml(item.note) : '';
             html += `
                 <div class="cart-item" id="cart-item-${item.id}">
                     <img src="admin/uploads/${escapeHtml(item.gambar)}" class="cart-item-img" alt="${escapeHtml(item.nama)}">
                     <div class="cart-item-info">
                         <div class="cart-item-name">${escapeHtml(item.nama)}</div>
                         <div class="cart-item-price">${cart.formatPrice(item.harga)}</div>
+                        <div class="cart-item-note-wrap" title="Catatan untuk kue ini">
+                            <i class="fas fa-pen text-slate-400" style="font-size:10px;color:#94a3b8;"></i>
+                            <input type="text" class="cart-item-note-input"
+                                placeholder="Tambah catatan kue..."
+                                value="${itemNote}"
+                                onchange="cartUpdateItemNote(${item.id}, this.value)">
+                        </div>
                         <div class="cart-item-controls">
                             <button class="cart-qty-btn" onclick="cartUpdateQty(${item.id}, ${item.quantity - 1})">
                                 <i class="fas fa-minus" style="font-size:10px"></i>
@@ -587,6 +629,14 @@
 
         container.innerHTML = html;
         document.getElementById('cart-total-amount').textContent = cart.formatPrice(cart.getTotal());
+        const checkoutNotesEl = document.getElementById('cart-checkout-notes');
+        if (checkoutNotesEl) {
+            checkoutNotesEl.value = cart.getOrderNotes();
+        }
+    }
+
+    function cartUpdateItemNote(productId, note) {
+        cart.updateItemNote(productId, note);
     }
 
     function cartUpdateQty(productId, newQty) {
@@ -661,14 +711,14 @@
     /** Helper: escape HTML for XSS safety */
     function escapeHtml(text) {
         const div = document.createElement('div');
-        div.textContent = text;
+        div.textContent = text || '';
         return div.innerHTML;
     }
 
     /** Global function to add product to cart from any page */
-    function addProductToCart(product, quantity) {
+    function addProductToCart(product, quantity, note) {
         quantity = quantity || 1;
-        cart.addToCart(product, quantity);
+        cart.addToCart(product, quantity, note || '');
         updateCartBadges();
     }
 
@@ -677,9 +727,16 @@
         updateCartBadges();
     });
 
-    // Initialize badges on page load
+    // Initialize badges & general notes listener on page load
     document.addEventListener('DOMContentLoaded', function() {
         updateCartBadges();
+        const checkoutNotesEl = document.getElementById('cart-checkout-notes');
+        if (checkoutNotesEl) {
+            checkoutNotesEl.value = cart.getOrderNotes();
+            checkoutNotesEl.addEventListener('input', function() {
+                cart.saveOrderNotes(this.value);
+            });
+        }
     });
 
     // Close cart on escape

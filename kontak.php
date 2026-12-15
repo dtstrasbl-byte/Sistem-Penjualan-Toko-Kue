@@ -73,9 +73,12 @@ $settings = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
                 </div>
             </div>
 
-            <?php if (!empty($settings['whatsapp'])): ?>
+            <?php
+            $waNumber = formatWhatsAppNumber($settings['whatsapp'] ?? ($settings['phone'] ?? ''));
+            if (!empty($waNumber)):
+            ?>
             <div class="mt-8">
-                <a href="https://wa.me/628127909478" target="_blank"
+                <a href="https://wa.me/<?php echo htmlspecialchars($waNumber); ?>" target="_blank" rel="noopener noreferrer"
                    class="flex items-center justify-center gap-2 w-full bg-gradient-to-r from-green-500 to-emerald-600 text-white py-3.5 px-6 rounded-xl font-semibold text-sm hover:shadow-lg hover:shadow-green-500/25 transition-all">
                     <i class="fab fa-whatsapp text-lg"></i>
                     Chat via WhatsApp

@@ -318,12 +318,18 @@ $priceRanges = [
         closeDetailView();
     }
 
+    const storeWhatsApp = <?php echo json_encode(getStoreWhatsApp($db)); ?>;
+
     function sendWhatsAppOrder(event) {
         event.preventDefault();
+        if (!storeWhatsApp) {
+            alert('Nomor WhatsApp toko belum diatur oleh admin.');
+            return;
+        }
         const quantity = document.getElementById('quantity').value;
         const totalPrice = currentProduct.harga * quantity;
         let message = `Halo, saya ingin memesan:\n\n*${currentProduct.nama}*\nJumlah: ${quantity}\nTotal: Rp ${new Intl.NumberFormat('id-ID').format(totalPrice)}\n`;
-        window.open(`https://wa.me/628127909478?text=${encodeURIComponent(message)}`, '_blank');
+        window.open(`https://wa.me/${storeWhatsApp}?text=${encodeURIComponent(message)}`, '_blank');
     }
 
     function closeDetailView() {

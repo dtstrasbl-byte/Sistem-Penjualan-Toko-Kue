@@ -114,7 +114,20 @@ $pLbl = ['qris'=>'QRIS','tunai'=>'Tunai','transfer'=>'Transfer','cod'=>'COD'];
                                 <td class="px-6 py-4">
                                     <div class="text-sm font-bold text-gray-900">Rp <?php echo number_format($o['total_amount'],0,',','.');?></div>
                                 </td>
-                                <td class="px-6 py-4 text-xs text-gray-600"><?php echo $pLbl[$o['payment_method']]??$o['payment_method'];?></td>
+                                <td class="px-6 py-4 text-xs text-gray-600">
+                                    <div class="font-semibold text-gray-800"><?php echo $pLbl[$o['payment_method']]??$o['payment_method'];?></div>
+                                    <?php if (in_array($o['payment_method'], ['qris', 'transfer'], true)): ?>
+                                        <?php if (!empty($o['payment_proof'])): ?>
+                                            <span class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                <i class="fas fa-receipt"></i> Ada Bukti
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                                <i class="fas fa-exclamation-circle"></i> Belum Upload
+                                            </span>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                </td>
                                 <td class="px-6 py-4"><span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold <?php echo $s[1].' '.$s[2];?>"><i class="fas fa-<?php echo $s[3];?>"></i> <?php echo $s[0];?></span></td>
                                 <td class="px-6 py-4 text-xs text-gray-500"><?php echo date('d M Y H:i',strtotime($o['created_at']));?></td>
                                 <td class="px-6 py-4"><a href="detail_pesanan.php?id=<?php echo $o['id'];?>" class="text-blue-600 hover:text-blue-800 text-sm font-medium"><i class="fas fa-eye mr-1"></i>Detail</a></td>

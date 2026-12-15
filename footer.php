@@ -124,8 +124,11 @@ if (!isset($settings)) {
                             <i class="fab fa-instagram text-sm"></i>
                         </a>
                         <?php endif; ?>
-                        <?php if (!empty($settings['whatsapp'])): ?>
-                        <a href="https://wa.me/628127909478"
+                        <?php
+                        $footerWa = formatWhatsAppNumber($settings['whatsapp'] ?? '');
+                        if (!empty($footerWa)):
+                        ?>
+                        <a href="https://wa.me/<?php echo htmlspecialchars($footerWa); ?>" rel="noopener noreferrer"
                            class="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-400 hover:bg-green-500/20 hover:text-green-400 hover:border-green-500/30 transition-all duration-300" target="_blank">
                             <i class="fab fa-whatsapp text-sm"></i>
                         </a>

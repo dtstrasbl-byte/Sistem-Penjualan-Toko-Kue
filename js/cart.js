@@ -5,6 +5,7 @@
 class CartManager {
     constructor() {
         this.storageKey = 'idew_bakery_cart';
+        this.notesKey = 'idew_bakery_cart_notes';
         this.listeners = [];
     }
 
@@ -29,8 +30,10 @@ class CartManager {
         }
     }
 
-    /** Tambah item ke keranjang (dengan cek stok) */
-    addToCart(product, quantity = 1) {
+    /** Tambah item ke keranjang (dengan cek stok & catatan per item) */
+    addToCart(product, quantity = 1, note = '') {
+        const cleanNote = (note || '').trim();
+
         // Cek stok
         const stok = product.stok !== undefined ? parseInt(product.stok) : null;
         if (stok !== null && stok <= 0) {
@@ -49,6 +52,14 @@ class CartManager {
                 return cart;
             }
             cart[existingIndex].quantity = newQty;
+            if (cleanNote) {
+                const prevNote = (cart[existingIndex].note || '').trim();
+                if (!prevNote) {
+                    cart[existingIndex].note = cleanNote;
+                } else if (!prevNote.split('; ').includes(cleanNote)) {
+                    cart[existingIndex].note = prevNote + '; ' + cleanNote;
+                }
+            }
         } else {
             if (stok !== null && quantity > stok) {
                 this.showToastError(product.nama, `Stok tersisa ${stok} saja!`);
@@ -61,13 +72,43 @@ class CartManager {
                 gambar: product.gambar,
                 kategori: product.kategori,
                 stok: stok,
-                quantity: quantity
+                quantity: quantity,
+                note: cleanNote
             });
         }
 
         this.saveCart(cart);
-        this.showToast(product.nama, quantity);
+        this.showToast(product.nama, quantity, cleanNote);
         return cart;
+    }
+
+    /** Perbarui catatan khusus pada satu item di keranjang */
+    updateItemNote(productId, note) {
+        const cart = this.getCart();
+        const item = cart.find(i => i.id == productId);
+        if (item) {
+            item.note = (note || '').trim();
+            this.saveCart(cart);
+        }
+        return cart;
+    }
+
+    /** Ambil catatan umum pesanan dari localStorage */
+    getOrderNotes() {
+        try {
+            return localStorage.getItem(this.notesKey) || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    /** Simpan catatan umum pesanan ke localStorage */
+    saveOrderNotes(notes) {
+        try {
+            localStorage.setItem(this.notesKey, notes || '');
+        } catch (e) {
+            console.error('Error saving order notes:', e);
+        }
     }
 
     /** Hapus item dari keranjang */
@@ -107,6 +148,7 @@ class CartManager {
     /** Kosongkan keranjang */
     clearCart() {
         this.saveCart([]);
+        this.saveOrderNotes('');
     }
 
     /** Checkout via WhatsApp */
@@ -114,6 +156,12 @@ class CartManager {
         const cart = this.getCart();
         if (cart.length === 0) {
             alert('Keranjang masih kosong!');
+            return;
+        }
+
+        const whatsappNumber = window.STORE_WHATSAPP || '';
+        if (!whatsappNumber) {
+            alert('Nomor WhatsApp toko belum diatur oleh admin.');
             return;
         }
 
@@ -125,6 +173,9 @@ class CartManager {
             grandTotal += subtotal;
             message += `${index + 1}. *${item.nama}*\n`;
             message += `   Qty: ${item.quantity} x Rp ${new Intl.NumberFormat('id-ID').format(item.harga)}\n`;
+            if (item.note && item.note.trim()) {
+                message += `   Catatan: ${item.note.trim()}\n`;
+            }
             message += `   Subtotal: Rp ${new Intl.NumberFormat('id-ID').format(subtotal)}\n\n`;
         });
 
@@ -132,12 +183,11 @@ class CartManager {
         message += `*TOTAL: Rp ${new Intl.NumberFormat('id-ID').format(grandTotal)}*\n`;
 
         if (notes.trim()) {
-            message += `\nCatatan: ${notes}\n`;
+            message += `\nCatatan Pesanan: ${notes}\n`;
         }
 
         message += `\nTerima kasih! 🎂`;
 
-        const whatsappNumber = '628127909478';
         const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
         window.open(whatsappUrl, '_blank');
 
@@ -156,10 +206,20 @@ class CartManager {
     }
 
     /** Toast notification */
-    showToast(productName, quantity) {
+    showToast(productName, quantity, note = '') {
         // Remove existing toast
         const existingToast = document.getElementById('cart-toast');
         if (existingToast) existingToast.remove();
+
+        const safeDiv = document.createElement('div');
+        safeDiv.textContent = productName || '';
+        const safeName = safeDiv.innerHTML;
+        let noteHtml = '';
+        if (note) {
+            const noteDiv = document.createElement('div');
+            noteDiv.textContent = note;
+            noteHtml = `<div style="font-size: 11px; opacity: 0.9; margin-top: 3px; font-style: italic;">"${noteDiv.innerHTML}"</div>`;
+        }
 
         const toast = document.createElement('div');
         toast.id = 'cart-toast';
@@ -195,7 +255,8 @@ class CartManager {
                 </div>
                 <div>
                     <div style="font-weight: 700; font-size: 14px; margin-bottom: 2px;">Ditambahkan ke keranjang!</div>
-                    <div style="font-size: 12px; opacity: 0.9;">${quantity}x ${productName}</div>
+                    <div style="font-size: 12px; opacity: 0.9;">${quantity}x ${safeName}</div>
+                    ${noteHtml}
                 </div>
             </div>
         `;
@@ -290,6 +351,6 @@ const cart = new CartManager();
  * Global helper: tambah produk ke keranjang
  * Dipakai oleh onclick di product cards
  */
-function addProductToCart(product, qty) {
-    cart.addToCart(product, qty);
+function addProductToCart(product, qty, note = '') {
+    cart.addToCart(product, qty, note);
 }

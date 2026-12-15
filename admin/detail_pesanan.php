@@ -105,12 +105,17 @@ $nextStage = $nextStageMap[$order['status']] ?? null;
 
                         <hr class="my-4 no-print">
 
-                        <?php if ($nextStage): ?>
+                        <?php if ($nextStage):
+                            $needsQrisProofWarning = ($order['status'] === 'pending' && in_array($order['payment_method'], ['qris', 'transfer'], true) && empty($order['payment_proof']));
+                        ?>
                         <div class="mb-4 no-print flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
                             <div class="text-xs text-slate-600">
                                 <span class="font-semibold text-slate-800">Tahap Berikutnya:</span> Lanjutkan pesanan ke status selanjutnya.
+                                <?php if ($needsQrisProofWarning): ?>
+                                    <span class="block text-amber-700 font-semibold mt-0.5"><i class="fas fa-exclamation-triangle mr-1"></i>Pelanggan belum mengunggah bukti bayar QRIS.</span>
+                                <?php endif; ?>
                             </div>
-                            <form method="POST" action="update_status.php">
+                            <form method="POST" action="update_status.php" <?php echo $needsQrisProofWarning ? 'onsubmit="return confirm(\'Pelanggan belum mengunggah bukti pembayaran QRIS. Yakin tetap ingin mengonfirmasi pesanan ini?\');"' : ''; ?>>
                                 <input type="hidden" name="order_id" value="<?php echo $order['id']; ?>">
                                 <input type="hidden" name="status" value="<?php echo $nextStage[0]; ?>">
                                 <button type="submit" class="px-4 py-2 text-white rounded-lg text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 <?php echo $nextStage[2]; ?>">
@@ -146,6 +151,11 @@ $nextStage = $nextStageMap[$order['status']] ?? null;
                                 <div class="flex-1">
                                     <h4 class="font-semibold text-gray-800 text-sm"><?php echo htmlspecialchars($oi['product_name']);?></h4>
                                     <p class="text-xs text-gray-400"><?php echo $oi['quantity'];?>x Rp <?php echo number_format($oi['unit_price'],0,',','.');?></p>
+                                    <?php if (!empty($oi['notes'])): ?>
+                                        <p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 mt-1.5 inline-block">
+                                            <i class="fas fa-pen mr-1 text-[10px] text-amber-600"></i>Catatan: <?php echo htmlspecialchars($oi['notes']); ?>
+                                        </p>
+                                    <?php endif; ?>
                                 </div>
                                 <span class="font-bold text-gray-800 text-sm">Rp <?php echo number_format($oi['subtotal'],0,',','.');?></span>
                             </div>
@@ -229,6 +239,39 @@ $nextStage = $nextStageMap[$order['status']] ?? null;
                         <h3 class="text-lg font-bold text-gray-900 mb-4"><i class="fas fa-credit-card text-emerald-500 mr-2"></i>Pembayaran</h3>
                         <div class="space-y-4 text-sm">
                             <div><p class="text-gray-400 text-xs">Metode</p><p class="font-semibold text-gray-800"><?php echo $pLbl[$order['payment_method']]??$order['payment_method'];?></p></div>
+                            <?php if (in_array($order['payment_method'], ['qris', 'transfer'], true)): ?>
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <p class="text-gray-400 text-xs">Bukti Pembayaran</p>
+                                    <?php if (!empty($order['payment_proof'])): ?>
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            <i class="fas fa-check-circle"></i> Sudah Diunggah
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                            <i class="fas fa-clock"></i> Belum Ada
+                                        </span>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if (!empty($order['payment_proof'])): ?>
+                                    <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 text-center">
+                                        <button type="button" onclick="openProofModal('uploads/<?php echo htmlspecialchars($order['payment_proof'], ENT_QUOTES); ?>')" class="group block w-full">
+                                            <img src="uploads/<?php echo htmlspecialchars($order['payment_proof']); ?>"
+                                                 alt="Bukti Pembayaran"
+                                                 class="max-h-56 mx-auto rounded-lg object-contain bg-white border border-gray-200 shadow-sm group-hover:opacity-90 transition-opacity">
+                                            <span class="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 group-hover:underline no-print">
+                                                <i class="fas fa-magnifying-glass-plus text-[11px]"></i> Klik untuk Perbesar
+                                            </span>
+                                        </button>
+                                    </div>
+                                <?php else: ?>
+                                    <div class="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl p-3 flex items-start gap-2">
+                                        <i class="fas fa-exclamation-circle mt-0.5 text-amber-600"></i>
+                                        <span>Pelanggan belum mengunggah bukti pembayaran QRIS.</span>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                            <?php endif; ?>
                             <div><p class="text-gray-400 text-xs">Tanggal Pesan</p><p class="font-semibold text-gray-800"><?php echo date('d M Y, H:i',strtotime($order['created_at']));?></p></div>
                             <div><p class="text-gray-400 text-xs">Terakhir Update</p><p class="font-semibold text-gray-800"><?php echo date('d M Y, H:i',strtotime($order['updated_at']));?></p></div>
                         </div>
@@ -239,4 +282,38 @@ $nextStage = $nextStageMap[$order['status']] ?? null;
     </main>
 </div>
 <?php include 'includes/sidebar_js.php'; ?>
+<!-- Lightbox Modal Bukti Pembayaran -->
+<div id="proofLightbox" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 no-print" onclick="if(event.target===this)closeProofModal()">
+    <div class="relative max-w-3xl w-full bg-white rounded-2xl shadow-2xl overflow-hidden">
+        <div class="flex items-center justify-between px-5 py-3.5 border-b">
+            <h4 class="font-bold text-gray-800 text-sm flex items-center gap-2">
+                <i class="fas fa-receipt text-emerald-600"></i> Bukti Pembayaran — <?php echo htmlspecialchars($order['order_code']); ?>
+            </h4>
+            <div class="flex items-center gap-3">
+                <a id="proofLightboxDownload" href="#" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-blue-600 hover:underline">
+                    <i class="fas fa-up-right-from-square mr-1"></i>Buka Tab Baru
+                </a>
+                <button type="button" onclick="closeProofModal()" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+        </div>
+        <div class="p-4 bg-gray-900 flex items-center justify-center max-h-[80vh] overflow-auto">
+            <img id="proofLightboxImg" src="" alt="Bukti Pembayaran" class="max-h-[74vh] w-auto object-contain rounded-lg">
+        </div>
+    </div>
+</div>
+<script>
+function openProofModal(src) {
+    document.getElementById('proofLightboxImg').src = src;
+    document.getElementById('proofLightboxDownload').href = src;
+    document.getElementById('proofLightbox').classList.remove('hidden');
+}
+function closeProofModal() {
+    document.getElementById('proofLightbox').classList.add('hidden');
+}
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeProofModal();
+});
+</script>
 </body></html>

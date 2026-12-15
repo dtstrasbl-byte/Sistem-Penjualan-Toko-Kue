@@ -306,6 +306,82 @@ $paymentLabels = [
                             <p class="text-sm font-semibold text-gray-800"><?php echo date('d M Y, H:i', strtotime($detailOrder['updated_at'])); ?></p>
                         </div>
                     </div>
+
+                    <?php if (in_array($detailOrder['payment_method'], ['qris', 'transfer'], true)): ?>
+                    <div class="pt-3 mt-3 border-t border-gray-100">
+                        <div class="flex items-center justify-between mb-2">
+                            <p class="text-xs font-bold text-gray-700 uppercase tracking-wider">Bukti Pembayaran</p>
+                            <?php if (!empty($detailOrder['payment_proof'])): ?>
+                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    <i class="fas fa-check-circle"></i> Terunggah
+                                </span>
+                            <?php else: ?>
+                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                    <i class="fas fa-exclamation-circle"></i> Belum Diunggah
+                                </span>
+                            <?php endif; ?>
+                        </div>
+
+                        <?php if (!empty($detailOrder['payment_proof'])): ?>
+                            <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 text-center">
+                                <a href="admin/uploads/<?php echo htmlspecialchars($detailOrder['payment_proof']); ?>" target="_blank" rel="noopener noreferrer" class="inline-block group">
+                                    <img src="admin/uploads/<?php echo htmlspecialchars($detailOrder['payment_proof']); ?>"
+                                         alt="Bukti Pembayaran"
+                                         class="max-h-48 mx-auto rounded-lg object-contain border border-gray-200 bg-white shadow-sm group-hover:opacity-90 transition-opacity">
+                                    <span class="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 group-hover:underline">
+                                        <i class="fas fa-up-right-from-square text-[10px]"></i> Lihat Ukuran Penuh
+                                    </span>
+                                </a>
+                            </div>
+                            <?php if ($currentStatus === 'pending'): ?>
+                            <div class="mt-3">
+                                <button type="button" onclick="document.getElementById('reuploadBox').classList.toggle('hidden')"
+                                    class="text-xs font-semibold text-purple-600 hover:text-purple-800 inline-flex items-center gap-1">
+                                    <i class="fas fa-upload"></i> Ganti Bukti Pembayaran
+                                </button>
+                                <div id="reuploadBox" class="hidden mt-2">
+                                    <form onsubmit="submitTrackingProof(event, '<?php echo htmlspecialchars($detailOrder['order_code'], ENT_QUOTES); ?>')" class="space-y-2 bg-purple-50/60 border border-purple-200 rounded-xl p-3">
+                                        <input type="file" name="payment_proof" accept="image/jpeg,image/png,image/webp" required
+                                            class="block w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-purple-600 file:text-white hover:file:bg-purple-700">
+                                        <button type="submit" class="w-full py-2 px-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5">
+                                            <i class="fas fa-cloud-upload-alt"></i> Simpan Bukti Baru
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                            <?php endif; ?>
+                        <?php elseif ($currentStatus === 'pending'): ?>
+                            <div class="bg-purple-50 border border-purple-200 rounded-xl p-4 space-y-3">
+                                <p class="text-xs text-purple-900 leading-relaxed">
+                                    Silakan selesaikan pembayaran QRIS dan unggah screenshot/foto bukti bayar agar pesanan Anda segera diproses admin.
+                                </p>
+                                <?php if ($detailOrder['payment_method'] === 'qris'): ?>
+                                <div>
+                                    <button type="button" onclick="document.getElementById('trackingQrisModal').classList.toggle('hidden')"
+                                        class="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 bg-white border border-purple-200 hover:bg-purple-100 px-3 py-1.5 rounded-lg transition-colors shadow-sm">
+                                        <i class="fas fa-qrcode"></i> Tampilkan Kode QRIS Toko
+                                    </button>
+                                    <div id="trackingQrisModal" class="hidden mt-3 bg-white border border-purple-100 rounded-xl p-3 text-center">
+                                        <?php $qrisVerTrack = file_exists('img/qris_idew_bakery.png') ? filemtime('img/qris_idew_bakery.png') : time(); ?>
+                                        <img src="img/qris_idew_bakery.png?v=<?php echo $qrisVerTrack; ?>" alt="QRIS IDEW BAKERY" class="w-44 h-44 object-contain mx-auto">
+                                        <p class="text-[11px] font-semibold text-gray-700 mt-1">IDEW BAKERY — Total: Rp <?php echo number_format($detailOrder['total_amount'], 0, ',', '.'); ?></p>
+                                    </div>
+                                </div>
+                                <?php endif; ?>
+                                <form onsubmit="submitTrackingProof(event, '<?php echo htmlspecialchars($detailOrder['order_code'], ENT_QUOTES); ?>')" class="space-y-2.5 pt-1">
+                                    <input type="file" name="payment_proof" accept="image/jpeg,image/png,image/webp" required
+                                        class="block w-full text-xs text-gray-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-purple-600 file:text-white hover:file:bg-purple-700 cursor-pointer">
+                                    <p class="text-[11px] text-purple-700">Format JPG, PNG, atau WEBP (maks. 5MB)</p>
+                                    <button type="submit" class="w-full py-2.5 px-4 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center justify-center gap-2">
+                                        <i class="fas fa-cloud-upload-alt"></i> Unggah Bukti Pembayaran
+                                    </button>
+                                </form>
+                            </div>
+                        <?php else: ?>
+                            <p class="text-xs text-gray-400 italic">Tidak ada bukti pembayaran yang diunggah.</p>
+                        <?php endif; ?>
+                    </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -334,6 +410,11 @@ $paymentLabels = [
                     <div class="flex-1 min-w-0">
                         <h4 class="font-semibold text-gray-800 text-sm"><?php echo htmlspecialchars($oi['product_name']); ?></h4>
                         <p class="text-xs text-gray-400"><?php echo $oi['quantity']; ?>x Rp <?php echo number_format($oi['unit_price'], 0, ',', '.'); ?></p>
+                        <?php if (!empty($oi['notes'])): ?>
+                            <p class="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1 mt-1.5 inline-block">
+                                <i class="fas fa-pen mr-1 text-[10px] text-amber-600"></i><?php echo htmlspecialchars($oi['notes']); ?>
+                            </p>
+                        <?php endif; ?>
                     </div>
                     <span class="font-bold text-gray-800 text-sm whitespace-nowrap">Rp <?php echo number_format($oi['subtotal'], 0, ',', '.'); ?></span>
                 </div>
@@ -429,6 +510,18 @@ $paymentLabels = [
                                             Ambil: <?php echo date('d M', strtotime($order['pickup_date'])); ?><?php echo !empty($order['pickup_time']) ? ', ' . htmlspecialchars($order['pickup_time']) : ''; ?>
                                         </span>
                                     <?php endif; ?>
+                                    <?php if (in_array($order['payment_method'], ['qris', 'transfer'], true) && $order['status'] === 'pending'): ?>
+                                        <span>•</span>
+                                        <?php if (!empty($order['payment_proof'])): ?>
+                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                                                <i class="fas fa-receipt text-[10px]"></i> Bukti Terunggah
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md">
+                                                <i class="fas fa-upload text-[10px]"></i> Belum Upload Bukti QRIS
+                                            </span>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
                                 </p>
                             </div>
                         </div>
@@ -487,6 +580,18 @@ $paymentLabels = [
                                             Ambil: <?php echo date('d M', strtotime($order['pickup_date'])); ?><?php echo !empty($order['pickup_time']) ? ', ' . htmlspecialchars($order['pickup_time']) : ''; ?>
                                         </span>
                                     <?php endif; ?>
+                                    <?php if (in_array($order['payment_method'], ['qris', 'transfer'], true) && $order['status'] === 'pending'): ?>
+                                        <span>•</span>
+                                        <?php if (!empty($order['payment_proof'])): ?>
+                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                                                <i class="fas fa-receipt text-[10px]"></i> Bukti Terunggah
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md">
+                                                <i class="fas fa-upload text-[10px]"></i> Belum Upload Bukti QRIS
+                                            </span>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
                                 </p>
                             </div>
                         </div>
@@ -526,6 +631,52 @@ function filterOrders(tab) {
         card.style.animation = 'none';
         card.offsetHeight;
         card.style.animation = '';
+    });
+}
+
+function submitTrackingProof(event, orderCode) {
+    event.preventDefault();
+    const form = event.target;
+    const fileInput = form.querySelector('input[name="payment_proof"]');
+    const submitBtn = form.querySelector('button[type="submit"]');
+
+    if (!fileInput || !fileInput.files || !fileInput.files[0]) {
+        alert('Pilih gambar bukti pembayaran terlebih dahulu.');
+        return;
+    }
+
+    const file = fileInput.files[0];
+    if (file.size > 5 * 1024 * 1024) {
+        alert('Ukuran file maksimal 5MB.');
+        return;
+    }
+
+    const originalHtml = submitBtn.innerHTML;
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Mengunggah...';
+
+    const formData = new FormData();
+    formData.append('order_code', orderCode);
+    formData.append('payment_proof', file);
+
+    fetch('upload_bukti_bayar.php', {
+        method: 'POST',
+        body: formData
+    })
+    .then(res => res.json())
+    .then(result => {
+        if (result.success) {
+            window.location.reload();
+        } else {
+            alert(result.message || 'Gagal mengunggah bukti pembayaran.');
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalHtml;
+        }
+    })
+    .catch(() => {
+        alert('Terjadi kesalahan jaringan. Silakan coba lagi.');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = originalHtml;
     });
 }
 </script>

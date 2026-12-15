@@ -23,6 +23,7 @@ try {
 }
 
 $stokDetail = isset($product['stok']) ? (int)$product['stok'] : 0;
+$storeWhatsApp = getStoreWhatsApp($db);
 ?>
 
 <style>
@@ -199,6 +200,7 @@ $stokDetail = isset($product['stok']) ? (int)$product['stok'] : 0;
 
 <script>
     const detailProduct = <?php echo json_encode($product); ?>;
+    const storeWhatsApp = <?php echo json_encode($storeWhatsApp); ?>;
 
     function updateQuantity(change) {
         const qi = document.getElementById('quantity');
@@ -206,17 +208,27 @@ $stokDetail = isset($product['stok']) ? (int)$product['stok'] : 0;
     }
 
     function addDetailProductToCart() {
-        addProductToCart(detailProduct, parseInt(document.getElementById('quantity').value) || 1);
+        const qty = parseInt(document.getElementById('quantity').value) || 1;
+        const notesInput = document.getElementById('notes');
+        const note = notesInput ? notesInput.value.trim() : '';
+        addProductToCart(detailProduct, qty, note);
+        if (notesInput && note !== '') {
+            notesInput.value = '';
+        }
     }
 
     function sendWhatsAppOrder(event) {
         event.preventDefault();
+        if (!storeWhatsApp) {
+            alert('Nomor WhatsApp toko belum diatur oleh admin.');
+            return;
+        }
         const quantity = document.getElementById('quantity').value;
         const notes = document.getElementById('notes').value;
         const totalPrice = detailProduct.harga * quantity;
         let message = `Halo, saya ingin memesan:\n\n*${detailProduct.nama}*\nJumlah: ${quantity}\nTotal: Rp ${new Intl.NumberFormat('id-ID').format(totalPrice)}\n`;
         if (notes.trim()) message += `\nCatatan: ${notes}\n`;
-        window.open(`https://wa.me/628127909478?text=${encodeURIComponent(message)}`, '_blank');
+        window.open(`https://wa.me/${storeWhatsApp}?text=${encodeURIComponent(message)}`, '_blank');
     }
 </script>
 

@@ -26,6 +26,86 @@ function sanitize($data) {
     return htmlspecialchars(strip_tags(trim($data)));
 }
 
+// Normalisasi nomor telepon/WhatsApp ke format internasional wa.me (contoh: 0812xxx -> 62812xxx)
+function formatWhatsAppNumber($number) {
+    $digits = preg_replace('/[^0-9]/', '', (string)$number);
+    if ($digits === '') {
+        return '';
+    }
+    if (strpos($digits, '0') === 0) {
+        $digits = '62' . substr($digits, 1);
+    } elseif (strpos($digits, '8') === 0) {
+        $digits = '62' . $digits;
+    }
+    return $digits;
+}
+
+// Ambil nomor WhatsApp toko dari tabel settings (fallback ke phone jika whatsapp kosong)
+function getStoreWhatsApp($db) {
+    static $cachedWa = null;
+    if ($cachedWa !== null) {
+        return $cachedWa;
+    }
+    try {
+        $stmt = $db->query("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('whatsapp', 'phone')");
+        $rows = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        $raw = !empty($rows['whatsapp']) ? $rows['whatsapp'] : ($rows['phone'] ?? '');
+        $cachedWa = formatWhatsAppNumber($raw);
+    } catch (PDOException $e) {
+        $cachedWa = '';
+    }
+    return $cachedWa;
+}
+
+// Fungsi validasi & simpan bukti pembayaran QRIS ke admin/uploads/payments/
+function savePaymentProofFile($file, $orderCode = '') {
+    if (!isset($file) || $file['error'] !== UPLOAD_ERR_OK) {
+        return ['success' => false, 'message' => 'File bukti pembayaran gagal diunggah.'];
+    }
+
+    if ($file['size'] > 5 * 1024 * 1024) {
+        return ['success' => false, 'message' => 'Ukuran file bukti pembayaran maksimal 5MB.'];
+    }
+
+    $allowedMimes = [
+        'image/jpeg' => 'jpg',
+        'image/jpg'  => 'jpg',
+        'image/png'  => 'png',
+        'image/webp' => 'webp'
+    ];
+
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    $mimeType = finfo_file($finfo, $file['tmp_name']);
+    finfo_close($finfo);
+
+    if (!isset($allowedMimes[$mimeType])) {
+        return ['success' => false, 'message' => 'Format bukti pembayaran harus berupa gambar JPG, PNG, atau WEBP.'];
+    }
+
+    if (getimagesize($file['tmp_name']) === false) {
+        return ['success' => false, 'message' => 'File yang diunggah bukan gambar yang valid.'];
+    }
+
+    $uploadDir = __DIR__ . '/uploads/payments';
+    if (!is_dir($uploadDir)) {
+        mkdir($uploadDir, 0755, true);
+    }
+
+    $safePrefix = $orderCode ? preg_replace('/[^A-Za-z0-9_-]/', '', $orderCode) . '_' : '';
+    $ext = $allowedMimes[$mimeType];
+    $filename = 'proof_' . $safePrefix . uniqid() . '.' . $ext;
+    $destination = $uploadDir . '/' . $filename;
+
+    if (!move_uploaded_file($file['tmp_name'], $destination)) {
+        return ['success' => false, 'message' => 'Gagal menyimpan file bukti pembayaran ke server.'];
+    }
+
+    return [
+        'success' => true,
+        'path'    => 'payments/' . $filename
+    ];
+}
+
 // Fungsi untuk upload gambar
 function uploadImage($file) {
     $target_dir = "uploads/";
@@ -228,9 +308,19 @@ try {
         quantity INT NOT NULL DEFAULT 1,
         unit_price DECIMAL(10,2) NOT NULL,
         subtotal DECIMAL(12,2) NOT NULL,
+        notes TEXT DEFAULT NULL,
         FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
         FOREIGN KEY (kue_id) REFERENCES kue(id) ON DELETE CASCADE
     )");
+
+    $existingItemCols = $db->query("SHOW COLUMNS FROM order_items")->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('notes', $existingItemCols, true)) {
+        try {
+            $db->exec("ALTER TABLE order_items ADD COLUMN notes TEXT DEFAULT NULL");
+        } catch(PDOException $e) {
+            // Ignore if already exists
+        }
+    }
 } catch(PDOException $e) {
     echo "Error creating order tables: " . $e->getMessage();
 }

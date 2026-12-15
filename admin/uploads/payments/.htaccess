@@ -1,0 +1,4 @@
+<FilesMatch "\.(php|php5|php7|phtml|phar|pl|py|cgi|sh)$">
+    Require all denied
+</FilesMatch>
+Options -Indexes
