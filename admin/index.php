@@ -11,7 +11,7 @@ $avgHarga = $db->query("SELECT AVG(harga) FROM kue")->fetchColumn();
 $totalPesanan = $db->query("SELECT COUNT(*) FROM orders")->fetchColumn();
 $pesananHariIni = $db->query("SELECT COUNT(*) FROM orders WHERE DATE(created_at) = CURDATE()")->fetchColumn();
 $pesananPending = $db->query("SELECT COUNT(*) FROM orders WHERE status = 'pending'")->fetchColumn();
-$pendapatanTotal = $db->query("SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE status IN ('pending','diproses','dikirim','selesai')")->fetchColumn();
+$pendapatanTotal = $db->query("SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE status IN ('pending','diproses','siap_diambil','selesai')")->fetchColumn();
 $pendapatanHariIni = $db->query("SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE DATE(created_at) = CURDATE() AND status != 'dibatalkan'")->fetchColumn();
 
 // Recent orders
@@ -32,7 +32,7 @@ $stmt->execute();
 $sCfg = [
     'pending'=>['Pending','bg-amber-100','text-amber-700','clock'],
     'diproses'=>['Diproses','bg-blue-100','text-blue-700','cog'],
-    'dikirim'=>['Dikirim','bg-indigo-100','text-indigo-700','truck'],
+    'siap_diambil'=>['Siap Diambil','bg-indigo-100','text-indigo-700','store'],
     'selesai'=>['Selesai','bg-emerald-100','text-emerald-700','check-circle'],
     'dibatalkan'=>['Dibatalkan','bg-red-100','text-red-700','times-circle']
 ];

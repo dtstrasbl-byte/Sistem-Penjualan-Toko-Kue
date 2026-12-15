@@ -19,11 +19,11 @@ try {
 
 // Status config untuk badge
 $statusConfig = [
-    'pending'    => ['label' => 'Menunggu', 'color' => 'amber',   'icon' => 'clock'],
-    'diproses'   => ['label' => 'Diproses', 'color' => 'blue',    'icon' => 'cog'],
-    'dikirim'    => ['label' => 'Dikirim',  'color' => 'indigo',  'icon' => 'truck'],
-    'selesai'    => ['label' => 'Selesai',  'color' => 'emerald', 'icon' => 'check-circle'],
-    'dibatalkan' => ['label' => 'Batal',    'color' => 'red',     'icon' => 'times-circle'],
+    'pending'      => ['label' => 'Menunggu',     'color' => 'amber',   'icon' => 'clock'],
+    'diproses'     => ['label' => 'Diproses',     'color' => 'blue',    'icon' => 'cog'],
+    'siap_diambil' => ['label' => 'Siap Diambil', 'color' => 'indigo',  'icon' => 'store'],
+    'selesai'      => ['label' => 'Selesai',      'color' => 'emerald', 'icon' => 'check-circle'],
+    'dibatalkan'   => ['label' => 'Batal',        'color' => 'red',     'icon' => 'times-circle'],
 ];
 ?>
 

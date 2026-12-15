@@ -1,6 +1,12 @@
 <?php
 require_once 'admin/config.php';
+require_once 'admin/includes/settings_functions.php';
 require_once 'customer_auth.php';
+
+$storeLat = (float)getSetting($conn, 'store_lat', '-5.425217');
+$storeLng = (float)getSetting($conn, 'store_lng', '105.277040');
+$storeAddress = getSetting($conn, 'address', 'Outlet IDEW BAKERY');
+$storeMapsUrl = 'https://www.google.com/maps/search/?api=1&query=' . urlencode($storeLat . ',' . $storeLng);
 
 // Redirect ke login jika belum login
 if (!isCustomerLoggedIn()) {
@@ -52,17 +58,18 @@ if (isset($_GET['detail'])) {
 
 // Status config
 $statusConfig = [
-    'pending'    => ['label' => 'Menunggu Konfirmasi', 'color' => 'amber',   'icon' => 'clock',        'step' => 1],
-    'diproses'   => ['label' => 'Sedang Diproses',     'color' => 'blue',    'icon' => 'cog',          'step' => 2],
-    'dikirim'    => ['label' => 'Sedang Dikirim',      'color' => 'indigo',  'icon' => 'truck',        'step' => 3],
-    'selesai'    => ['label' => 'Selesai',             'color' => 'emerald', 'icon' => 'check-circle', 'step' => 4],
-    'dibatalkan' => ['label' => 'Dibatalkan',          'color' => 'red',     'icon' => 'times-circle', 'step' => 0],
+    'pending'      => ['label' => 'Menunggu Konfirmasi', 'color' => 'amber',   'icon' => 'clock',        'step' => 1],
+    'diproses'     => ['label' => 'Sedang Diproses',     'color' => 'blue',    'icon' => 'cog',          'step' => 2],
+    'siap_diambil' => ['label' => 'Siap Diambil',        'color' => 'indigo',  'icon' => 'store',        'step' => 3],
+    'selesai'      => ['label' => 'Selesai',             'color' => 'emerald', 'icon' => 'check-circle', 'step' => 4],
+    'dibatalkan'   => ['label' => 'Dibatalkan',          'color' => 'red',     'icon' => 'times-circle', 'step' => 0],
 ];
 
 $paymentLabels = [
+    'qris'     => 'QRIS',
+    'tunai'    => 'Tunai (Bayar di Toko)',
     'transfer' => 'Transfer Bank',
     'cod'      => 'Bayar di Tempat (COD)',
-    'qris'     => 'QRIS',
 ];
 ?>
 
@@ -113,7 +120,7 @@ $paymentLabels = [
 <?php if ($detailOrder):
     // ===== DETAIL VIEW =====
     $currentStatus = $detailOrder['status'];
-    $cfg = $statusConfig[$currentStatus];
+    $cfg = $statusConfig[$currentStatus] ?? $statusConfig['pending'];
     $currentStep = $cfg['step'];
     $isCancelled = $currentStatus === 'dibatalkan';
 ?>
@@ -141,10 +148,10 @@ $paymentLabels = [
             <div class="flex items-center justify-between px-4">
                 <?php
                 $steps = [
-                    ['label' => 'Pending',  'icon' => 'clock', 'step' => 1],
-                    ['label' => 'Diproses', 'icon' => 'cog',   'step' => 2],
-                    ['label' => 'Dikirim',  'icon' => 'truck',  'step' => 3],
-                    ['label' => 'Selesai',  'icon' => 'check',  'step' => 4],
+                    ['label' => 'Menunggu',     'icon' => 'clock', 'step' => 1],
+                    ['label' => 'Diproses',     'icon' => 'cog',   'step' => 2],
+                    ['label' => 'Siap Diambil', 'icon' => 'store', 'step' => 3],
+                    ['label' => 'Selesai',      'icon' => 'check', 'step' => 4],
                 ];
                 foreach ($steps as $i => $s):
                     $isCompleted = $s['step'] < $currentStep;
@@ -159,7 +166,7 @@ $paymentLabels = [
                             <i class="fas fa-<?php echo $s['icon']; ?>"></i>
                         <?php endif; ?>
                     </div>
-                    <span class="text-xs font-semibold mt-2 <?php echo ($isCompleted || $isActive) ? 'text-gray-700' : 'text-gray-400'; ?>">
+                    <span class="text-xs font-semibold mt-2 text-center <?php echo ($isCompleted || $isActive) ? 'text-gray-700' : 'text-gray-400'; ?>">
                         <?php echo $s['label']; ?>
                     </span>
                 </div>
@@ -168,6 +175,36 @@ $paymentLabels = [
                 <?php endif; ?>
                 <?php endforeach; ?>
             </div>
+            <?php if ($currentStatus === 'pending'): ?>
+            <div class="mt-6 bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 flex items-start gap-3">
+                <i class="fas fa-clock text-amber-600 mt-0.5 text-sm flex-shrink-0"></i>
+                <span>Pesanan Anda telah diterima dan sedang <strong>menunggu konfirmasi admin</strong>.</span>
+            </div>
+            <?php elseif ($currentStatus === 'diproses'): ?>
+            <div class="mt-6 bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-blue-900 flex items-start gap-3">
+                <i class="fas fa-cog text-blue-600 mt-0.5 text-sm flex-shrink-0"></i>
+                <span>Pesanan Anda sudah dikonfirmasi dan <strong>sedang disiapkan</strong> oleh tim dapur kami.</span>
+            </div>
+            <?php elseif ($currentStatus === 'siap_diambil'): ?>
+            <div class="mt-6 bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start gap-3 text-xs text-indigo-950">
+                    <i class="fas fa-store text-indigo-600 mt-0.5 text-base flex-shrink-0"></i>
+                    <div>
+                        <p class="font-bold text-sm text-indigo-900 mb-0.5">Pesanan Siap Diambil di Outlet!</p>
+                        <p>Silakan datang ke toko dan tunjukkan kode pesanan <strong><?php echo htmlspecialchars($detailOrder['order_code']); ?></strong> kepada kasir.</p>
+                    </div>
+                </div>
+                <a href="<?php echo htmlspecialchars($storeMapsUrl); ?>" target="_blank"
+                   class="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold whitespace-nowrap shadow-sm transition-all">
+                    <i class="fas fa-map-marker-alt"></i> Petunjuk Arah
+                </a>
+            </div>
+            <?php elseif ($currentStatus === 'selesai'): ?>
+            <div class="mt-6 bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs text-emerald-900 flex items-start gap-3">
+                <i class="fas fa-check-circle text-emerald-600 mt-0.5 text-sm flex-shrink-0"></i>
+                <span>Pesanan telah diambil dan <strong>selesai</strong>. Terima kasih telah berbelanja di IDEW BAKERY!</span>
+            </div>
+            <?php endif; ?>
             <?php else: ?>
             <div class="bg-red-50 rounded-xl p-4 text-center">
                 <p class="text-red-600 font-semibold text-sm"><i class="fas fa-ban mr-2"></i>Pesanan ini telah dibatalkan</p>
@@ -198,25 +235,36 @@ $paymentLabels = [
                         </div>
                     </div>
                     <div class="flex items-start gap-3">
-                        <i class="fas fa-truck text-gray-400 mt-1 w-5 text-center"></i>
+                        <i class="fas fa-store text-gray-400 mt-1 w-5 text-center"></i>
                         <div>
-                            <p class="text-xs text-gray-400">Pengiriman</p>
-                            <?php if (($detailOrder['delivery_type'] ?? 'pickup') === 'delivery'): ?>
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 mt-0.5">
-                                    <i class="fas fa-motorcycle"></i> Pesan Antar (<?= number_format($detailOrder['distance_km'] ?? 0, 1); ?> km)
-                                </span>
-                            <?php else: ?>
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 mt-0.5">
-                                    <i class="fas fa-store"></i> Ambil di Toko
-                                </span>
-                            <?php endif; ?>
+                            <p class="text-xs text-gray-400">Metode Pengambilan</p>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 mt-0.5">
+                                <i class="fas fa-store"></i> Ambil di Outlet IDEW BAKERY
+                            </span>
                         </div>
                     </div>
+                    <?php if (!empty($detailOrder['pickup_date'])): ?>
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-calendar-check text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400">Jadwal Perkiraan Pengambilan</p>
+                            <p class="text-sm font-semibold text-gray-800">
+                                <?php echo date('d M Y', strtotime($detailOrder['pickup_date'])); ?>
+                                <?php if (!empty($detailOrder['pickup_time'])): ?>
+                                    • <?php echo htmlspecialchars($detailOrder['pickup_time']); ?> WIB
+                                <?php endif; ?>
+                            </p>
+                        </div>
+                    </div>
+                    <?php endif; ?>
                     <div class="flex items-start gap-3">
                         <i class="fas fa-map-marker-alt text-gray-400 mt-1 w-5 text-center"></i>
                         <div>
-                            <p class="text-xs text-gray-400"><?= ($detailOrder['delivery_type'] ?? 'pickup') === 'delivery' ? 'Alamat Pengantaran' : 'Alamat Pengambilan'; ?></p>
-                            <p class="text-sm font-semibold text-gray-800"><?php echo nl2br(htmlspecialchars($detailOrder['customer_address'])); ?></p>
+                            <p class="text-xs text-gray-400">Lokasi Pengambilan</p>
+                            <p class="text-sm font-semibold text-gray-800"><?php echo nl2br(htmlspecialchars($storeAddress)); ?></p>
+                            <a href="<?php echo htmlspecialchars($storeMapsUrl); ?>" target="_blank" class="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline mt-1">
+                                <i class="fas fa-external-link-alt text-[10px]"></i> Buka di Google Maps
+                            </a>
                         </div>
                     </div>
                     <?php if ($detailOrder['notes']): ?>
@@ -292,26 +340,15 @@ $paymentLabels = [
                 <?php endforeach; ?>
             </div>
 
-            <!-- Breakdown Subtotal + Ongkir + Total -->
+            <!-- Breakdown Subtotal + Total -->
             <div class="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 border-t border-blue-100 space-y-2.5">
                 <div class="flex justify-between items-center text-sm">
                     <span class="text-gray-600">Subtotal Produk</span>
                     <span class="font-semibold text-gray-800">Rp <?php echo number_format($subtotalCalc, 0, ',', '.'); ?></span>
                 </div>
                 <div class="flex justify-between items-center text-sm">
-                    <span class="text-gray-600">
-                        Ongkos Kirim
-                        <?php if (($detailOrder['delivery_type'] ?? 'pickup') === 'delivery'): ?>
-                            <span class="text-xs text-gray-400">(<?= number_format($detailOrder['distance_km'] ?? 0, 1); ?> km)</span>
-                        <?php else: ?>
-                            <span class="text-xs text-gray-400">(Ambil di Toko)</span>
-                        <?php endif; ?>
-                    </span>
-                    <?php if (($detailOrder['shipping_cost'] ?? 0) > 0): ?>
-                        <span class="font-semibold text-blue-700">Rp <?php echo number_format($detailOrder['shipping_cost'], 0, ',', '.'); ?></span>
-                    <?php else: ?>
-                        <span class="font-semibold text-emerald-600">Gratis (Rp 0)</span>
-                    <?php endif; ?>
+                    <span class="text-gray-600">Pengambilan</span>
+                    <span class="font-semibold text-emerald-600">Ambil di Toko (Rp 0)</span>
                 </div>
                 <div class="border-t border-blue-200/60 pt-3 flex justify-between items-center">
                     <span class="text-base font-bold text-gray-800">Total Pembayaran</span>
@@ -383,13 +420,13 @@ $paymentLabels = [
                                     <span>•</span>
                                     <span><?php echo $order['item_count']; ?> item</span>
                                     <span>•</span>
-                                    <?php if (($order['delivery_type'] ?? 'pickup') === 'delivery'): ?>
-                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
-                                            <i class="fas fa-motorcycle text-[10px]"></i> Delivery (<?= number_format($order['distance_km'] ?? 0, 1); ?> km)
-                                        </span>
-                                    <?php else: ?>
-                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md">
-                                            <i class="fas fa-store text-[10px]"></i> Ambil di Toko
+                                    <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md">
+                                        <i class="fas fa-store text-[10px]"></i> Ambil di Toko
+                                    </span>
+                                    <?php if (!empty($order['pickup_date'])): ?>
+                                        <span>•</span>
+                                        <span class="text-blue-600 font-medium">
+                                            Ambil: <?php echo date('d M', strtotime($order['pickup_date'])); ?><?php echo !empty($order['pickup_time']) ? ', ' . htmlspecialchars($order['pickup_time']) : ''; ?>
                                         </span>
                                     <?php endif; ?>
                                 </p>
@@ -441,13 +478,13 @@ $paymentLabels = [
                                     <span>•</span>
                                     <span><?php echo $order['item_count']; ?> item</span>
                                     <span>•</span>
-                                    <?php if (($order['delivery_type'] ?? 'pickup') === 'delivery'): ?>
-                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
-                                            <i class="fas fa-motorcycle text-[10px]"></i> Delivery (<?= number_format($order['distance_km'] ?? 0, 1); ?> km)
-                                        </span>
-                                    <?php else: ?>
-                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md">
-                                            <i class="fas fa-store text-[10px]"></i> Ambil di Toko
+                                    <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md">
+                                        <i class="fas fa-store text-[10px]"></i> Ambil di Toko
+                                    </span>
+                                    <?php if (!empty($order['pickup_date'])): ?>
+                                        <span>•</span>
+                                        <span class="text-blue-600 font-medium">
+                                            Ambil: <?php echo date('d M', strtotime($order['pickup_date'])); ?><?php echo !empty($order['pickup_time']) ? ', ' . htmlspecialchars($order['pickup_time']) : ''; ?>
                                         </span>
                                     <?php endif; ?>
                                 </p>

@@ -1,5 +1,6 @@
 <?php
 // config.php
+date_default_timezone_set('Asia/Jakarta');
 $host = 'localhost';
 $dbname = 'katalog_kue';
 $username = 'root';
@@ -135,52 +136,81 @@ try {
         customer_address TEXT,
         notes TEXT,
         total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
-        status ENUM('pending','diproses','dikirim','selesai','dibatalkan') DEFAULT 'pending',
-        payment_method ENUM('transfer','cod','qris') DEFAULT 'transfer',
+        status ENUM('pending','diproses','siap_diambil','selesai','dibatalkan') DEFAULT 'pending',
+        payment_method ENUM('qris','tunai','transfer','cod') DEFAULT 'qris',
         payment_proof VARCHAR(255) DEFAULT NULL,
+        pickup_date DATE NULL,
+        pickup_time VARCHAR(10) NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
     )");
 
-    // Add customer_id column to existing orders table if it doesn't exist
-    try {
-        $db->exec("ALTER TABLE orders ADD COLUMN customer_id INT DEFAULT NULL");
-        $db->exec("ALTER TABLE orders ADD CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL");
-    } catch(PDOException $e) {
-        // Column might already exist or constraint exists, ignore
+    // Inspect existing columns once for clean idempotent migrations
+    $existingOrderCols = $db->query("SHOW COLUMNS FROM orders")->fetchAll(PDO::FETCH_ASSOC);
+    $orderColMap = [];
+    foreach ($existingOrderCols as $col) {
+        $orderColMap[$col['Field']] = $col;
     }
 
-    // Add delivery columns to orders table if they don't exist
-    $deliveryColumns = [
-        "delivery_type ENUM('pickup', 'delivery') DEFAULT 'pickup'",
-        "distance_km DECIMAL(6,2) DEFAULT 0.00",
-        "shipping_cost INT(11) DEFAULT 0",
-        "customer_lat DECIMAL(10,8) NULL",
-        "customer_lng DECIMAL(11,8) NULL"
-    ];
-    foreach ($deliveryColumns as $colDef) {
+    if (!isset($orderColMap['customer_id'])) {
         try {
-            $db->exec("ALTER TABLE orders ADD COLUMN $colDef");
+            $db->exec("ALTER TABLE orders ADD COLUMN customer_id INT DEFAULT NULL");
+            $db->exec("ALTER TABLE orders ADD CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL");
         } catch(PDOException $e) {
-            // Column already exists, ignore
+            // Constraint might already exist, ignore
         }
     }
 
-    // Initialize default delivery settings
-    $defaultDeliverySettings = [
+    // Migrate pickup schedule & legacy delivery metadata columns if missing
+    $extraOrderColumns = [
+        'pickup_date'   => "pickup_date DATE NULL",
+        'pickup_time'   => "pickup_time VARCHAR(10) NULL",
+        'delivery_type' => "delivery_type ENUM('pickup', 'delivery') DEFAULT 'pickup'",
+        'distance_km'   => "distance_km DECIMAL(6,2) DEFAULT 0.00",
+        'shipping_cost' => "shipping_cost INT(11) DEFAULT 0",
+        'customer_lat'  => "customer_lat DECIMAL(10,8) NULL",
+        'customer_lng'  => "customer_lng DECIMAL(11,8) NULL"
+    ];
+    foreach ($extraOrderColumns as $colName => $colDef) {
+        if (!isset($orderColMap[$colName])) {
+            try {
+                $db->exec("ALTER TABLE orders ADD COLUMN $colDef");
+            } catch(PDOException $e) {
+                // Ignore if already exists
+            }
+        }
+    }
+
+    // Migrate orders.status ENUM: replace 'dikirim' with 'siap_diambil' safely
+    if (isset($orderColMap['status']) && strpos($orderColMap['status']['Type'], "'siap_diambil'") === false) {
+        try {
+            $db->exec("ALTER TABLE orders MODIFY COLUMN status ENUM('pending','diproses','dikirim','siap_diambil','selesai','dibatalkan') DEFAULT 'pending'");
+            $db->exec("UPDATE orders SET status = 'siap_diambil' WHERE status = 'dikirim'");
+            $db->exec("ALTER TABLE orders MODIFY COLUMN status ENUM('pending','diproses','siap_diambil','selesai','dibatalkan') DEFAULT 'pending'");
+        } catch(PDOException $e) {
+            // Ignore migration errors on restricted schemas
+        }
+    }
+
+    // Migrate orders.payment_method ENUM: support 'qris' and 'tunai' (keep legacy values intact for historical rows)
+    if (isset($orderColMap['payment_method']) && strpos($orderColMap['payment_method']['Type'], "'tunai'") === false) {
+        try {
+            $db->exec("ALTER TABLE orders MODIFY COLUMN payment_method ENUM('qris','tunai','transfer','cod') DEFAULT 'qris'");
+        } catch(PDOException $e) {
+            // Ignore migration errors on restricted schemas
+        }
+    }
+
+    // Initialize default outlet location settings (used for customer pickup Google Maps directions)
+    $defaultOutletSettings = [
         'store_lat' => '-5.425217',
-        'store_lng' => '105.277040',
-        'base_shipping_cost' => '5000',
-        'base_distance_km' => '2',
-        'per_km_cost' => '2500',
-        'max_delivery_distance' => '15',
-        'free_shipping_min_order' => '0'
+        'store_lng' => '105.277040'
     ];
     try {
         $checkSetting = $db->prepare("SELECT COUNT(*) FROM settings WHERE setting_key = ?");
         $insertSetting = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)");
-        foreach ($defaultDeliverySettings as $sKey => $sVal) {
+        foreach ($defaultOutletSettings as $sKey => $sVal) {
             $checkSetting->execute([$sKey]);
             if ($checkSetting->fetchColumn() == 0) {
                 $insertSetting->execute([$sKey, $sVal]);

@@ -10,7 +10,7 @@ $offset = ($page-1)*$perPage;
 
 $where = "WHERE 1=1";
 $params = [];
-if ($statusFilter && in_array($statusFilter,['pending','diproses','dikirim','selesai','dibatalkan'])) {
+if ($statusFilter && in_array($statusFilter,['pending','diproses','siap_diambil','selesai','dibatalkan'])) {
     $where .= " AND status = ?"; $params[] = $statusFilter;
 }
 if ($search) {
@@ -35,11 +35,11 @@ $totalAll = array_sum(array_column($ca,'c'));
 $sCfg = [
     'pending'=>['Pending','bg-amber-100','text-amber-700','clock'],
     'diproses'=>['Diproses','bg-blue-100','text-blue-700','cog'],
-    'dikirim'=>['Dikirim','bg-indigo-100','text-indigo-700','truck'],
+    'siap_diambil'=>['Siap Diambil','bg-indigo-100','text-indigo-700','store'],
     'selesai'=>['Selesai','bg-emerald-100','text-emerald-700','check-circle'],
     'dibatalkan'=>['Dibatalkan','bg-red-100','text-red-700','times-circle']
 ];
-$pLbl = ['transfer'=>'Transfer','cod'=>'COD','qris'=>'QRIS'];
+$pLbl = ['qris'=>'QRIS','tunai'=>'Tunai','transfer'=>'Transfer','cod'=>'COD'];
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -85,7 +85,7 @@ $pLbl = ['transfer'=>'Transfer','cod'=>'COD','qris'=>'QRIS'];
                         <thead class="bg-gray-50"><tr>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Kode Order</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pelanggan</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Pengiriman</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Jadwal Ambil</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Total</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Bayar</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
@@ -100,21 +100,19 @@ $pLbl = ['transfer'=>'Transfer','cod'=>'COD','qris'=>'QRIS'];
                                 <td class="px-6 py-4"><span class="text-sm font-bold text-blue-600"><?php echo htmlspecialchars($o['order_code']);?></span></td>
                                 <td class="px-6 py-4"><div class="text-sm font-semibold text-gray-800"><?php echo htmlspecialchars($o['customer_name']);?></div><div class="text-xs text-gray-400"><?php echo htmlspecialchars($o['customer_phone']);?></div></td>
                                 <td class="px-6 py-4">
-                                    <?php if(($o['delivery_type'] ?? 'pickup') === 'delivery'): ?>
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
-                                            <i class="fas fa-motorcycle text-[10px]"></i> Delivery (<?= number_format($o['distance_km'] ?? 0, 1); ?> km)
-                                        </span>
+                                    <?php if(!empty($o['pickup_date'])): ?>
+                                        <div class="text-xs font-semibold text-gray-800"><?php echo date('d M Y', strtotime($o['pickup_date'])); ?></div>
+                                        <?php if(!empty($o['pickup_time'])): ?>
+                                            <div class="text-[11px] text-indigo-600 font-medium"><?php echo htmlspecialchars($o['pickup_time']); ?> WIB</div>
+                                        <?php endif; ?>
                                     <?php else: ?>
                                         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900">
-                                            <i class="fas fa-store text-[10px]"></i> Pick-up
+                                            <i class="fas fa-store text-[10px]"></i> Ambil di Toko
                                         </span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="px-6 py-4">
                                     <div class="text-sm font-bold text-gray-900">Rp <?php echo number_format($o['total_amount'],0,',','.');?></div>
-                                    <?php if(($o['shipping_cost'] ?? 0) > 0): ?>
-                                        <div class="text-[11px] text-gray-400">Ongkir: Rp <?php echo number_format($o['shipping_cost'],0,',','.');?></div>
-                                    <?php endif; ?>
                                 </td>
                                 <td class="px-6 py-4 text-xs text-gray-600"><?php echo $pLbl[$o['payment_method']]??$o['payment_method'];?></td>
                                 <td class="px-6 py-4"><span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold <?php echo $s[1].' '.$s[2];?>"><i class="fas fa-<?php echo $s[3];?>"></i> <?php echo $s[0];?></span></td>

@@ -1,6 +1,7 @@
 <?php
 require_once 'auth_check.php';
 require_once 'config.php';
+require_once 'includes/settings_functions.php';
 
 if (!isset($_GET['id'])) { header('Location: pesanan.php'); exit; }
 $id = (int)$_GET['id'];
@@ -14,16 +15,46 @@ $stmt2 = $db->prepare("SELECT oi.*, k.gambar FROM order_items oi LEFT JOIN kue k
 $stmt2->execute([$id]);
 $items = $stmt2->fetchAll(PDO::FETCH_ASSOC);
 
+$storeAddress = getSetting($conn, 'address', 'Outlet IDEW BAKERY');
+
 $sCfg = [
-    'pending'=>['Menunggu Konfirmasi','amber','clock'],
-    'diproses'=>['Sedang Diproses','blue','cog'],
-    'dikirim'=>['Sedang Dikirim','indigo','truck'],
-    'selesai'=>['Selesai','emerald','check-circle'],
-    'dibatalkan'=>['Dibatalkan','red','times-circle']
+    'pending'      => ['Menunggu Konfirmasi', 'amber',   'clock'],
+    'diproses'     => ['Sedang Diproses',     'blue',    'cog'],
+    'siap_diambil' => ['Siap Diambil',        'indigo',  'store'],
+    'selesai'      => ['Selesai',             'emerald', 'check-circle'],
+    'dibatalkan'   => ['Dibatalkan',          'red',     'times-circle']
 ];
-$pLbl = ['transfer'=>'Transfer Bank','cod'=>'Bayar di Tempat (COD)','qris'=>'QRIS'];
-$cfg = $sCfg[$order['status']];
+$pLbl = [
+    'qris'     => 'QRIS',
+    'tunai'    => 'Tunai (Bayar di Toko)',
+    'transfer' => 'Transfer Bank',
+    'cod'      => 'Bayar di Tempat (COD)'
+];
+$cfg = $sCfg[$order['status']] ?? $sCfg['pending'];
 $msg = isset($_GET['msg']) ? $_GET['msg'] : '';
+
+// Normalize Indonesian WhatsApp number & prepare contextual message
+$rawWa = preg_replace('/[^0-9]/', '', $order['customer_phone']);
+if (strpos($rawWa, '0') === 0) {
+    $rawWa = '62' . substr($rawWa, 1);
+}
+$waMessage = "Halo Kak {$order['customer_name']}, ";
+if ($order['status'] === 'siap_diambil') {
+    $waMessage .= "pesanan kue Anda ({$order['order_code']}) di IDEW BAKERY sudah selesai dan SIAP DIAMBIL di outlet kami. Silakan tunjukkan kode pesanan saat pengambilan ya kak. Terima kasih!";
+} elseif ($order['status'] === 'diproses') {
+    $waMessage .= "pesanan kue Anda ({$order['order_code']}) di IDEW BAKERY sudah kami konfirmasi dan sedang diproses. Kami akan kabari kembali jika sudah siap diambil ya kak!";
+} else {
+    $waMessage .= "terkait pesanan Anda ({$order['order_code']}) di IDEW BAKERY.";
+}
+$waUrl = 'https://wa.me/' . $rawWa . '?text=' . rawurlencode($waMessage);
+
+// Next stage helper for staged workflow
+$nextStageMap = [
+    'pending'      => ['diproses',     'Konfirmasi & Proses Pesanan',      'bg-blue-600 hover:bg-blue-700',       'cog'],
+    'diproses'     => ['siap_diambil', 'Tandai Siap Diambil di Toko',      'bg-indigo-600 hover:bg-indigo-700',   'store'],
+    'siap_diambil' => ['selesai',      'Tandai Selesai (Sudah Diambil)',   'bg-emerald-600 hover:bg-emerald-700', 'check-circle'],
+];
+$nextStage = $nextStageMap[$order['status']] ?? null;
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -43,7 +74,7 @@ $msg = isset($_GET['msg']) ? $_GET['msg'] : '';
             <div class="flex justify-between items-center mb-6 no-print">
                 <div>
                     <h2 class="text-2xl font-bold text-gray-800">Detail Pesanan</h2>
-                    <p class="text-sm text-gray-500">Dashboard > <a href="pesanan.php" class="text-blue-600 hover:underline">Pesanan</a> > <?php echo htmlspecialchars($order['order_code']);?></p>
+                    <p class="text-sm text-gray-500">Dashboard &gt; <a href="pesanan.php" class="text-blue-600 hover:underline">Pesanan</a> &gt; <?php echo htmlspecialchars($order['order_code']);?></p>
                 </div>
                 <div class="flex gap-2">
                     <button onclick="window.print()" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 text-sm font-medium"><i class="fas fa-print mr-2"></i>Cetak</button>
@@ -71,11 +102,28 @@ $msg = isset($_GET['msg']) ? $_GET['msg'] : '';
                                 <i class="fas fa-<?php echo $cfg[2];?>"></i> <?php echo $cfg[0];?>
                             </span>
                         </div>
+
                         <hr class="my-4 no-print">
-                        <form method="POST" action="update_status.php" class="flex items-center gap-3 no-print">
+
+                        <?php if ($nextStage): ?>
+                        <div class="mb-4 no-print flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                            <div class="text-xs text-slate-600">
+                                <span class="font-semibold text-slate-800">Tahap Berikutnya:</span> Lanjutkan pesanan ke status selanjutnya.
+                            </div>
+                            <form method="POST" action="update_status.php">
+                                <input type="hidden" name="order_id" value="<?php echo $order['id']; ?>">
+                                <input type="hidden" name="status" value="<?php echo $nextStage[0]; ?>">
+                                <button type="submit" class="px-4 py-2 text-white rounded-lg text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 <?php echo $nextStage[2]; ?>">
+                                    <i class="fas fa-<?php echo $nextStage[3]; ?>"></i> <?php echo $nextStage[1]; ?>
+                                </button>
+                            </form>
+                        </div>
+                        <?php endif; ?>
+
+                        <form method="POST" action="update_status.php" class="flex flex-wrap items-center gap-3 no-print">
                             <input type="hidden" name="order_id" value="<?php echo $order['id'];?>">
-                            <label class="text-sm font-semibold text-gray-700">Ubah Status:</label>
-                            <select name="status" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
+                            <label class="text-sm font-semibold text-gray-700">Ubah Status Manual:</label>
+                            <select name="status" class="flex-1 min-w-[200px] px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500">
                                 <?php foreach($sCfg as $k=>$v):?>
                                 <option value="<?php echo $k;?>" <?php echo $order['status']===$k?'selected':'';?>><?php echo $v[0];?></option>
                                 <?php endforeach;?>
@@ -103,31 +151,19 @@ $msg = isset($_GET['msg']) ? $_GET['msg'] : '';
                             </div>
                             <?php endforeach;?>
                         </div>
-                        <!-- Breakdown Subtotal + Ongkir + Total -->
+                        <!-- Breakdown Subtotal + Total -->
                         <div class="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 border-t border-blue-100 space-y-2">
                             <?php 
                             $itemsTotal = 0;
                             foreach($items as $oi) { $itemsTotal += $oi['subtotal']; }
-                            $shippingFee = (int)($order['shipping_cost'] ?? 0);
                             ?>
                             <div class="flex justify-between items-center text-sm text-gray-600">
                                 <span>Subtotal Produk</span>
                                 <span class="font-semibold text-gray-800">Rp <?php echo number_format($itemsTotal,0,',','.');?></span>
                             </div>
                             <div class="flex justify-between items-center text-sm text-gray-600">
-                                <span>
-                                    Ongkos Kirim
-                                    <?php if(($order['delivery_type'] ?? 'pickup') === 'delivery'): ?>
-                                        <span class="text-xs text-gray-400">(<?= number_format($order['distance_km'] ?? 0, 1); ?> km)</span>
-                                    <?php else: ?>
-                                        <span class="text-xs text-gray-400">(Pick-up)</span>
-                                    <?php endif; ?>
-                                </span>
-                                <?php if($shippingFee > 0): ?>
-                                    <span class="font-semibold text-blue-700">Rp <?php echo number_format($shippingFee,0,',','.');?></span>
-                                <?php else: ?>
-                                    <span class="font-semibold text-emerald-600">Gratis (Rp 0)</span>
-                                <?php endif; ?>
+                                <span>Pengambilan</span>
+                                <span class="font-semibold text-emerald-600">Ambil di Toko (Rp 0)</span>
                             </div>
                             <div class="border-t border-blue-200/60 pt-2 flex justify-between items-center">
                                 <span class="text-base font-bold text-gray-800">Total Pembayaran</span>
@@ -141,7 +177,7 @@ $msg = isset($_GET['msg']) ? $_GET['msg'] : '';
                 <div class="space-y-6">
                     <div class="bg-white rounded-xl shadow-sm border p-6">
                         <h3 class="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
-                            <i class="fas fa-user text-blue-500"></i> Info Pelanggan & Pengiriman
+                            <i class="fas fa-user text-blue-500"></i> Info Pelanggan &amp; Pengambilan
                         </h3>
                         <div class="space-y-4 text-sm">
                             <div>
@@ -149,42 +185,42 @@ $msg = isset($_GET['msg']) ? $_GET['msg'] : '';
                                 <p class="font-semibold text-gray-800"><?php echo htmlspecialchars($order['customer_name']);?></p>
                             </div>
                             <div>
-                                <p class="text-gray-400 text-xs">Telepon</p>
-                                <p class="font-semibold text-gray-800">
-                                    <a href="https://wa.me/<?php echo preg_replace('/[^0-9]/','',$order['customer_phone']);?>" target="_blank" class="text-blue-600 hover:underline">
-                                        <i class="fab fa-whatsapp mr-1 text-emerald-500"></i><?php echo htmlspecialchars($order['customer_phone']);?>
+                                <p class="text-gray-400 text-xs">Telepon / WhatsApp</p>
+                                <p class="font-semibold text-gray-800"><?php echo htmlspecialchars($order['customer_phone']);?></p>
+                                <div class="mt-2 no-print">
+                                    <a href="<?php echo htmlspecialchars($waUrl); ?>" target="_blank"
+                                       class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all">
+                                        <i class="fab fa-whatsapp text-sm"></i>
+                                        <?php echo $order['status'] === 'siap_diambil' ? 'Kabari Pesanan Siap Diambil (WA)' : 'Hubungi Pelanggan via WhatsApp'; ?>
                                     </a>
+                                </div>
+                            </div>
+                            <div>
+                                <p class="text-gray-400 text-xs">Metode Pengambilan</p>
+                                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 mt-1">
+                                    <i class="fas fa-store"></i> Ambil Sendiri di Toko
+                                </span>
+                            </div>
+                            <?php if(!empty($order['pickup_date'])): ?>
+                            <div>
+                                <p class="text-gray-400 text-xs">Jadwal Perkiraan Pengambilan</p>
+                                <p class="font-bold text-indigo-700 mt-0.5">
+                                    <i class="fas fa-calendar-check mr-1"></i>
+                                    <?php echo date('d M Y', strtotime($order['pickup_date'])); ?>
+                                    <?php if(!empty($order['pickup_time'])): ?>
+                                        • <?php echo htmlspecialchars($order['pickup_time']); ?> WIB
+                                    <?php endif; ?>
                                 </p>
                             </div>
-                            <div>
-                                <p class="text-gray-400 text-xs">Metode Pengiriman</p>
-                                <?php if(($order['delivery_type'] ?? 'pickup') === 'delivery'): ?>
-                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 mt-1">
-                                        <i class="fas fa-motorcycle"></i> Pesan Antar / Delivery (<?= number_format($order['distance_km'] ?? 0, 1); ?> km)
-                                    </span>
-                                <?php else: ?>
-                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 mt-1">
-                                        <i class="fas fa-store"></i> Ambil Sendiri di Toko
-                                    </span>
-                                <?php endif; ?>
-                            </div>
-                            <div>
-                                <p class="text-gray-400 text-xs">Alamat <?= ($order['delivery_type'] ?? 'pickup') === 'delivery' ? 'Pengantaran' : 'Pengambilan'; ?></p>
-                                <p class="font-semibold text-gray-800"><?php echo nl2br(htmlspecialchars($order['customer_address']));?></p>
-                            </div>
-                            <?php if(!empty($order['customer_lat']) && !empty($order['customer_lng'])): ?>
-                            <div class="pt-1">
-                                <a href="https://www.google.com/maps/dir/?api=1&destination=<?php echo $order['customer_lat'];?>,<?php echo $order['customer_lng'];?>" 
-                                   target="_blank"
-                                   class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all hover:-translate-y-0.5">
-                                    <i class="fas fa-location-arrow"></i> Buka Rute di Google Maps (Kurir)
-                                </a>
-                            </div>
                             <?php endif; ?>
+                            <div>
+                                <p class="text-gray-400 text-xs">Lokasi Outlet</p>
+                                <p class="font-medium text-gray-700 text-xs leading-relaxed"><?php echo nl2br(htmlspecialchars($storeAddress));?></p>
+                            </div>
                             <?php if($order['notes']):?>
                             <div>
-                                <p class="text-gray-400 text-xs">Catatan</p>
-                                <p class="text-gray-700"><?php echo nl2br(htmlspecialchars($order['notes']));?></p>
+                                <p class="text-gray-400 text-xs">Catatan Pelanggan</p>
+                                <p class="text-gray-700 bg-gray-50 p-2.5 rounded-lg border border-gray-100 mt-1"><?php echo nl2br(htmlspecialchars($order['notes']));?></p>
                             </div>
                             <?php endif;?>
                         </div>

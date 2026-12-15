@@ -45,16 +45,11 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $response['message'] = 'Pengaturan footer berhasil disimpan!';
         }
 
-        // Process Delivery / Ongkir Tab
-        elseif (isset($_POST['store_lat']) || isset($_POST['base_shipping_cost'])) {
+        // Process Outlet Location Tab
+        elseif (isset($_POST['store_lat'])) {
             updateSetting($conn, 'store_lat', $_POST['store_lat'] ?? '-5.425217');
             updateSetting($conn, 'store_lng', $_POST['store_lng'] ?? '105.277040');
-            updateSetting($conn, 'base_shipping_cost', $_POST['base_shipping_cost'] ?? '5000');
-            updateSetting($conn, 'base_distance_km', $_POST['base_distance_km'] ?? '2');
-            updateSetting($conn, 'per_km_cost', $_POST['per_km_cost'] ?? '2500');
-            updateSetting($conn, 'max_delivery_distance', $_POST['max_delivery_distance'] ?? '15');
-            updateSetting($conn, 'free_shipping_min_order', $_POST['free_shipping_min_order'] ?? '0');
-            $response['message'] = 'Pengaturan pengiriman & ongkir berhasil disimpan!';
+            $response['message'] = 'Pengaturan lokasi outlet berhasil disimpan!';
         }
         
     } catch (Exception $e) {

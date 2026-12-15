@@ -25,7 +25,7 @@ if (!$input) {
 }
 
 // Validate basic required fields
-$required = ['customer_name', 'customer_phone', 'payment_method', 'items'];
+$required = ['customer_name', 'customer_phone', 'pickup_date', 'pickup_time', 'payment_method', 'items'];
 foreach ($required as $field) {
     if (empty($input[$field])) {
         echo json_encode(['success' => false, 'message' => "Field '$field' wajib diisi"]);
@@ -35,14 +35,48 @@ foreach ($required as $field) {
 
 $customerName = sanitize($input['customer_name']);
 $customerPhone = sanitize($input['customer_phone']);
+if ($customerName === '' || $customerPhone === '') {
+    echo json_encode(['success' => false, 'message' => 'Nama dan nomor telepon pemesan wajib diisi']);
+    exit;
+}
 $notes = isset($input['notes']) ? strip_tags(trim($input['notes'])) : '';
 $paymentMethod = $input['payment_method'];
+$pickupDate = trim($input['pickup_date']);
+$pickupTime = trim($input['pickup_time']);
 $items = $input['items'];
 
-// Validate payment method
-$validPayments = ['transfer', 'cod', 'qris'];
+// Validate payment method (hanya QRIS dan Tunai)
+$validPayments = ['qris', 'tunai'];
 if (!in_array($paymentMethod, $validPayments)) {
-    echo json_encode(['success' => false, 'message' => 'Metode pembayaran tidak valid']);
+    echo json_encode(['success' => false, 'message' => 'Metode pembayaran tidak valid. Pilih QRIS atau Tunai.']);
+    exit;
+}
+
+// Validate pickup date & time
+$parsedDate = DateTime::createFromFormat('Y-m-d', $pickupDate);
+if (!$parsedDate || $parsedDate->format('Y-m-d') !== $pickupDate) {
+    echo json_encode(['success' => false, 'message' => 'Format tanggal pengambilan tidak valid']);
+    exit;
+}
+
+$today = date('Y-m-d');
+if ($pickupDate < $today) {
+    echo json_encode(['success' => false, 'message' => 'Tanggal pengambilan tidak boleh di masa lalu']);
+    exit;
+}
+
+if (!preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $pickupTime)) {
+    echo json_encode(['success' => false, 'message' => 'Format jam pengambilan tidak valid']);
+    exit;
+}
+
+// Check store closed schedule on selected date
+$dayOfWeek = (int)$parsedDate->format('N'); // 1 (Mon) - 7 (Sun)
+$isWeekend = ($dayOfWeek >= 6);
+$weekdayClosed = getSetting($conn, 'weekday_closed', '0') === '1';
+$weekendClosed = getSetting($conn, 'weekend_closed', '0') === '1';
+if (($isWeekend && $weekendClosed) || (!$isWeekend && $weekdayClosed)) {
+    echo json_encode(['success' => false, 'message' => 'Maaf, outlet tutup pada hari yang Anda pilih. Silakan pilih tanggal pengambilan lain.']);
     exit;
 }
 
@@ -52,64 +86,14 @@ if (!is_array($items) || count($items) === 0) {
     exit;
 }
 
-// ==========================================
-// VALIDASI METODE PENGIRIMAN & SERVER-SIDE ONGKIR
-// ==========================================
-$deliveryType = isset($input['delivery_type']) && $input['delivery_type'] === 'delivery' ? 'delivery' : 'pickup';
-$customerAddress = isset($input['customer_address']) ? strip_tags(trim($input['customer_address'])) : '';
-
-$storeLat = (float)getSetting($conn, 'store_lat', '-5.425217');
-$storeLng = (float)getSetting($conn, 'store_lng', '105.277040');
+// Self Pick-up only: tidak ada biaya ongkir
 $storeAddress = getSetting($conn, 'address', 'Outlet IDEW BAKERY');
-$baseShippingCost = (int)getSetting($conn, 'base_shipping_cost', '5000');
-$baseDistanceKm = (float)getSetting($conn, 'base_distance_km', '2');
-$perKmCost = (int)getSetting($conn, 'per_km_cost', '2500');
-$maxDeliveryDistance = (float)getSetting($conn, 'max_delivery_distance', '15');
-$freeShippingMinOrder = (int)getSetting($conn, 'free_shipping_min_order', '0');
-
-$customerLat = null;
-$customerLng = null;
+$customerAddress = 'Ambil di Outlet (' . $storeAddress . ')';
+$deliveryType = 'pickup';
 $distanceKm = 0.00;
 $shippingCost = 0;
-
-if ($deliveryType === 'delivery') {
-    if (empty($customerAddress)) {
-        echo json_encode(['success' => false, 'message' => 'Alamat pengiriman lengkap wajib diisi untuk opsi Pesan Antar']);
-        exit;
-    }
-
-    if (!isset($input['customer_lat']) || !isset($input['customer_lng']) || !is_numeric($input['customer_lat']) || !is_numeric($input['customer_lng'])) {
-        echo json_encode(['success' => false, 'message' => 'Titik lokasi pengantaran pada peta belum ditentukan']);
-        exit;
-    }
-
-    $customerLat = (float)$input['customer_lat'];
-    $customerLng = (float)$input['customer_lng'];
-
-    // Rumus Haversine terkalibrasi faktor jalan raya 1.2x (server-side verification)
-    $dLat = deg2rad($customerLat - $storeLat);
-    $dLon = deg2rad($customerLng - $storeLng);
-    $a = sin($dLat / 2) * sin($dLat / 2) +
-         cos(deg2rad($storeLat)) * cos(deg2rad($customerLat)) *
-         sin($dLon / 2) * sin($dLon / 2);
-    $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
-    $roadKm = (6371 * $c) * 1.2;
-    $distanceKm = max(0.1, round($roadKm, 1));
-
-    // Validasi batas jangkauan maksimal
-    if ($maxDeliveryDistance > 0 && $distanceKm > $maxDeliveryDistance) {
-        echo json_encode([
-            'success' => false, 
-            'message' => "Jarak pengantaran ({$distanceKm} km) melebihi batas jangkauan toko (maksimal {$maxDeliveryDistance} km). Silakan pilih opsi Ambil di Toko."
-        ]);
-        exit;
-    }
-} else {
-    // Pickup: jika alamat kosong, isi otomatis keterangan ambil di outlet
-    if (empty($customerAddress)) {
-        $customerAddress = 'Ambil Sendiri di Toko (' . $storeAddress . ')';
-    }
-}
+$customerLat = null;
+$customerLng = null;
 
 try {
     $db->beginTransaction();
@@ -165,42 +149,30 @@ try {
         ];
     }
 
-    // Hitung ongkir final berdasarkan subtotal belanja di server
-    if ($deliveryType === 'delivery') {
-        if ($freeShippingMinOrder > 0 && $subtotalAmount >= $freeShippingMinOrder) {
-            $shippingCost = 0;
-        } else {
-            $calcCost = $baseShippingCost;
-            if ($distanceKm > $baseDistanceKm) {
-                $extraKm = $distanceKm - $baseDistanceKm;
-                $calcCost += (int)round($extraKm * $perKmCost);
-            }
-            $shippingCost = $calcCost;
-        }
-    }
-
-    // Total pembayaran akhir = Subtotal Kue + Ongkos Kirim
-    $totalAmount = $subtotalAmount + $shippingCost;
+    // Total pembayaran akhir murni subtotal produk (Ongkir = Rp 0)
+    $totalAmount = $subtotalAmount;
 
     // Get customer_id
     $customerId = $_SESSION['customer_id'];
 
-    // Insert order dengan data delivery
+    // Insert order (Self Pick-up + Jadwal Pengambilan)
     $stmt = $db->prepare("INSERT INTO orders (
-        order_code, customer_id, customer_name, customer_phone, customer_address, 
-        notes, total_amount, status, payment_method,
+        order_code, customer_id, customer_name, customer_phone, customer_address,
+        notes, total_amount, status, payment_method, pickup_date, pickup_time,
         delivery_type, distance_km, shipping_cost, customer_lat, customer_lng
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)");
-    
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)");
+
     $stmt->execute([
-        $orderCode, 
-        $customerId, 
-        $customerName, 
-        $customerPhone, 
-        $customerAddress, 
-        $notes, 
-        $totalAmount, 
+        $orderCode,
+        $customerId,
+        $customerName,
+        $customerPhone,
+        $customerAddress,
+        $notes,
+        $totalAmount,
         $paymentMethod,
+        $pickupDate,
+        $pickupTime,
         $deliveryType,
         $distanceKm,
         $shippingCost,
@@ -231,18 +203,18 @@ try {
         'success' => true,
         'order_code' => $orderCode,
         'subtotal' => $subtotalAmount,
-        'shipping_cost' => $shippingCost,
         'total' => $totalAmount,
-        'delivery_type' => $deliveryType,
-        'distance_km' => $distanceKm,
+        'pickup_date' => $pickupDate,
+        'pickup_time' => $pickupTime,
+        'payment_method' => $paymentMethod,
         'message' => 'Pesanan berhasil dibuat'
     ]);
 
 } catch (PDOException $e) {
-    $db->rollBack();
+    if ($db->inTransaction()) $db->rollBack();
     echo json_encode(['success' => false, 'message' => 'Terjadi kesalahan server: ' . $e->getMessage()]);
 } catch (Exception $e) {
-    $db->rollBack();
+    if ($db->inTransaction()) $db->rollBack();
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 }
 ?>

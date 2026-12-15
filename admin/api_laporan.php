@@ -192,7 +192,7 @@ function getRevenueData($db, $dateCondition, $statusFilter, $params, $period) {
     $stmt2->execute($params);
     $paymentData = $stmt2->fetchAll(PDO::FETCH_ASSOC);
 
-    $paymentLabels = ['transfer' => 'Transfer Bank', 'cod' => 'COD', 'qris' => 'QRIS'];
+    $paymentLabels = ['qris' => 'QRIS', 'tunai' => 'Tunai', 'transfer' => 'Transfer Bank', 'cod' => 'COD'];
 
     // Total revenue for comparison
     $sql3 = "SELECT COALESCE(SUM(o.total_amount), 0) as current_total FROM orders o WHERE $dateCondition $statusFilter";
@@ -240,11 +240,11 @@ function getDashboardStatus($db) {
     $sql = "SELECT status, COUNT(*) as count FROM orders GROUP BY status";
     $data = $db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     $statusLabels = [
-        'pending' => 'Pending', 'diproses' => 'Diproses', 'dikirim' => 'Dikirim',
+        'pending' => 'Pending', 'diproses' => 'Diproses', 'siap_diambil' => 'Siap Diambil',
         'selesai' => 'Selesai', 'dibatalkan' => 'Dibatalkan'
     ];
     $statusColors = [
-        'pending' => '#f59e0b', 'diproses' => '#3b82f6', 'dikirim' => '#6366f1',
+        'pending' => '#f59e0b', 'diproses' => '#3b82f6', 'siap_diambil' => '#6366f1',
         'selesai' => '#10b981', 'dibatalkan' => '#ef4444'
     ];
     return [

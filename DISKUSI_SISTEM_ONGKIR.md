@@ -124,4 +124,21 @@ Tabel pengaturan (`settings` atau tabel baru `delivery_settings`):
   - Di [admin/settings.php](file:///c:/xampp/htdocs/si/admin/settings.php): Ditambahkan kolom pencarian lokasi di peta (OpenStreetMap Nominatim), tombol instan *"Reset ke Idew Bakery"*, dan parser otomatis koordinat / link Google Maps.
   - Di [checkout.php](file:///c:/xampp/htdocs/si/checkout.php): Ditambahkan kolom pencarian alamat/kelurahan bagi pembeli untuk memudahkan pemosisian pin rumah tanpa harus geser peta jauh.
 
+---
+
+## 8. Revisi Sistem: Beralih ke 100% Ambil di Toko (Self Pick-up Only)
+
+Sesuai evaluasi alur operasional IDEW BAKERY, fitur pesan antar (delivery) dan perhitungan ongkos kirim ditiadakan agar kualitas kue tetap terjaga dan alur pemesanan lebih sederhana:
+
+- [x] **Penghapusan Fitur Antar & Ongkir**:
+  - Di [checkout.php](file:///c:/xampp/htdocs/si/checkout.php) dan [proses_checkout.php](file:///c:/xampp/htdocs/si/proses_checkout.php): Opsi Pesan Antar, peta lokasi rumah pelanggan, dan perhitungan ongkir dihilangkan (ongkir selalu Rp 0).
+  - Ditambahkan input **Rencana Tanggal & Jam Pengambilan** (`pickup_date`, `pickup_time`) serta informasi lokasi outlet + tombol Google Maps.
+  - Metode pembayaran disederhanakan menjadi **QRIS** dan **Tunai (Bayar di Toko)**.
+- [x] **Alur Status Bertahap Baru**:
+  - Status `dikirim` diganti menjadi `siap_diambil` (**Siap Diambil**) pada database (`orders.status`), [tracking.php](file:///c:/xampp/htdocs/si/tracking.php), [profil.php](file:///c:/xampp/htdocs/si/profil.php), dan seluruh panel admin ([admin/pesanan.php](file:///c:/xampp/htdocs/si/admin/pesanan.php), [admin/detail_pesanan.php](file:///c:/xampp/htdocs/si/admin/detail_pesanan.php), [admin/update_status.php](file:///c:/xampp/htdocs/si/admin/update_status.php), [admin/index.php](file:///c:/xampp/htdocs/si/admin/index.php), [admin/api_laporan.php](file:///c:/xampp/htdocs/si/admin/api_laporan.php), [admin/export_laporan.php](file:///c:/xampp/htdocs/si/admin/export_laporan.php), [admin/laporan.php](file:///c:/xampp/htdocs/si/admin/laporan.php)).
+  - Urutan tahap: **Menunggu Konfirmasi** → **Sedang Diproses** → **Siap Diambil** → **Selesai**.
+- [x] **Penyederhanaan Pengaturan Admin**:
+  - Tab **Pengiriman & Ongkir** pada [admin/settings.php](file:///c:/xampp/htdocs/si/admin/settings.php) & [admin/process_settings.php](file:///c:/xampp/htdocs/si/admin/process_settings.php) diubah menjadi **Outlet & Pengambilan** untuk mengelola titik peta outlet bagi pelanggan.
+
+
 

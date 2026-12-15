@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $orderId = isset($_POST['order_id']) ? (int)$_POST['order_id'] : 0;
 $newStatus = isset($_POST['status']) ? $_POST['status'] : '';
 
-$validStatuses = ['pending', 'diproses', 'dikirim', 'selesai', 'dibatalkan'];
+$validStatuses = ['pending', 'diproses', 'siap_diambil', 'selesai', 'dibatalkan'];
 
 if (!$orderId || !in_array($newStatus, $validStatuses)) {
     header('Location: pesanan.php');

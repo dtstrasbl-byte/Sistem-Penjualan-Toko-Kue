@@ -8,6 +8,9 @@ $settings = getAllSettings($conn);
 
 // Tentukan tab aktif dari URL atau default ke 'contact'
 $activeTab = $_GET['tab'] ?? 'contact';
+if ($activeTab === 'delivery') {
+    $activeTab = 'outlet';
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -89,10 +92,10 @@ $activeTab = $_GET['tab'] ?? 'contact';
                                     data-tab="payment">
                                 <i class="fa-solid fa-qrcode mr-2"></i>Pembayaran
                             </button>
-                            <button onclick="showTab('delivery')"
-                                    class="tab-button px-4 py-2 text-sm font-medium rounded-lg transition-colors <?php echo $activeTab === 'delivery' ? 'bg-blue-50 text-blue-600' : 'text-gray-500'; ?>"
-                                    data-tab="delivery">
-                                <i class="fa-solid fa-truck-fast mr-2"></i>Pengiriman & Ongkir
+                            <button onclick="showTab('outlet')"
+                                    class="tab-button px-4 py-2 text-sm font-medium rounded-lg transition-colors <?php echo $activeTab === 'outlet' ? 'bg-blue-50 text-blue-600' : 'text-gray-500'; ?>"
+                                    data-tab="outlet">
+                                <i class="fa-solid fa-store mr-2"></i>Outlet &amp; Pengambilan
                             </button>
                         </nav>
                     </div>
@@ -336,6 +339,7 @@ $activeTab = $_GET['tab'] ?? 'contact';
                                         <div>
                                             <p class="text-sm font-semibold text-blue-800 mb-1">Informasi</p>
                                             <ul class="text-xs text-blue-600 space-y-1">
+                                                <li><i class="fas fa-check mr-1"></i>Metode pembayaran aktif saat checkout adalah <strong>QRIS</strong> dan <strong>Tunai (Bayar di Toko)</strong></li>
                                                 <li><i class="fas fa-check mr-1"></i>Gambar ini akan tampil saat pelanggan memilih metode pembayaran QRIS di checkout</li>
                                                 <li><i class="fas fa-check mr-1"></i>Pastikan gambar QRIS yang diupload jelas dan bisa di-scan</li>
                                                 <li><i class="fas fa-check mr-1"></i>Anda bisa mendapatkan QRIS dari bank atau penyedia layanan pembayaran Anda</li>
@@ -346,10 +350,18 @@ $activeTab = $_GET['tab'] ?? 'contact';
                             </div>
                         </div>
 
-                        <!-- Delivery / Ongkir Tab -->
-                        <div id="delivery" class="tab-content <?php echo $activeTab === 'delivery' ? 'active' : ''; ?>">
-                            <form action="process_settings.php" method="POST" class="space-y-8" id="deliverySettingsForm">
-                                
+                        <!-- Outlet & Pengambilan Tab -->
+                        <div id="outlet" class="tab-content <?php echo $activeTab === 'outlet' ? 'active' : ''; ?>">
+                            <form action="process_settings.php" method="POST" class="space-y-6" id="outletSettingsForm">
+                                <!-- Info Mode Self Pick-up -->
+                                <div class="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
+                                    <i class="fa-solid fa-circle-info text-amber-600 mt-0.5"></i>
+                                    <div class="text-xs text-amber-950 leading-relaxed">
+                                        <p class="font-bold text-sm mb-0.5">Mode Pemesanan: 100% Ambil di Toko (Self Pick-up)</p>
+                                        <p>Fitur pesan antar dan ongkos kirim tidak digunakan. Semua pesanan diproses bertahap oleh admin dan diambil langsung oleh pelanggan di lokasi outlet di bawah ini (Ongkir Rp 0).</p>
+                                    </div>
+                                </div>
+
                                 <!-- Section 1: Lokasi Toko / Outlet -->
                                 <div>
                                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
@@ -357,7 +369,7 @@ $activeTab = $_GET['tab'] ?? 'contact';
                                             <h3 class="text-lg font-bold text-gray-800 flex items-center gap-2">
                                                 <i class="fa-solid fa-store text-blue-600"></i> Titik Lokasi Toko (Idew Bakery)
                                             </h3>
-                                            <p class="text-xs text-gray-500">Koordinat toko ini menjadi titik acuan perhitungan jarak (KM) saat pelanggan memesan dengan opsi Delivery.</p>
+                                            <p class="text-xs text-gray-500">Koordinat ini digunakan untuk tombol petunjuk arah Google Maps agar pelanggan mudah menuju lokasi outlet saat mengambil pesanan.</p>
                                         </div>
                                         <div class="flex items-center gap-2">
                                             <button type="button" onclick="resetToIdewBakeryLampung()" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg text-xs font-semibold transition-colors border border-emerald-200">
@@ -376,8 +388,8 @@ $activeTab = $_GET['tab'] ?? 'contact';
                                         </div>
                                         <div class="text-xs text-blue-950 flex-grow">
                                             <div class="flex items-center justify-between gap-2">
-                                                <span class="font-bold text-gray-800">Alamat Toko (IDEW BAKERY):</span>
-                                                <span class="px-2 py-0.5 bg-blue-100 text-blue-700 font-semibold rounded text-[10px]">Titik Pusat Ongkir</span>
+                                                <span class="font-bold text-gray-800">Alamat Outlet Pengambilan (IDEW BAKERY):</span>
+                                                <span class="px-2 py-0.5 bg-amber-100 text-amber-800 font-semibold rounded text-[10px]">Lokasi Pick-up</span>
                                             </div>
                                             <p class="mt-0.5 text-gray-700 font-medium leading-relaxed"><?php echo htmlspecialchars($settings['address'] ?? 'Jl. Merbau No.33, Tj. Gading, Kec. Kedamaian, Kota Bandar Lampung, Lampung, kode pos 35128.'); ?></p>
                                         </div>
@@ -437,136 +449,17 @@ $activeTab = $_GET['tab'] ?? 'contact';
 
                                     <!-- Interactive Map Container -->
                                     <div class="rounded-xl overflow-hidden border border-gray-200 shadow-sm relative">
-                                        <div id="storeDeliveryMap" style="height: 320px; width: 100%; z-index: 1;"></div>
+                                        <div id="storeOutletMap" style="height: 320px; width: 100%; z-index: 1;"></div>
                                         <div class="absolute bottom-3 left-3 bg-white/95 backdrop-blur-sm px-3 py-1.5 rounded-lg text-xs text-gray-600 border border-gray-200 shadow-sm pointer-events-none z-10 flex items-center gap-1.5">
                                             <i class="fa-solid fa-hand-pointer text-blue-500"></i> Geser pin atau klik peta untuk mengubah lokasi toko
                                         </div>
                                     </div>
                                 </div>
 
-                                <hr class="border-gray-200">
-
-                                <!-- Section 2: Tarif & Skema Perhitungan -->
-                                <div>
-                                    <h3 class="text-lg font-bold text-gray-800 flex items-center gap-2 mb-1">
-                                        <i class="fa-solid fa-calculator text-emerald-600"></i> Skema Tarif Ongkos Kirim
-                                    </h3>
-                                    <p class="text-xs text-gray-500 mb-5">Atur skema ongkir berjenjang per kilometer dan batas radius maksimal jangkauan pengiriman.</p>
-
-                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        <!-- Tarif Dasar -->
-                                        <div class="bg-gray-50/70 p-4 rounded-xl border border-gray-200">
-                                            <label class="block text-sm font-semibold text-gray-800 mb-1">
-                                                Tarif Dasar Ongkir (Rp)
-                                            </label>
-                                            <p class="text-xs text-gray-400 mb-2">Biaya minimum pengantaran untuk jarak awal.</p>
-                                            <div class="relative">
-                                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500 font-semibold text-sm">
-                                                    Rp
-                                                </div>
-                                                <input type="number" name="base_shipping_cost" id="base_shipping_cost" min="0" step="500"
-                                                       value="<?php echo htmlspecialchars($settings['base_shipping_cost'] ?? '5000'); ?>"
-                                                       class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold" required>
-                                            </div>
-                                        </div>
-
-                                        <!-- Jarak Dasar -->
-                                        <div class="bg-gray-50/70 p-4 rounded-xl border border-gray-200">
-                                            <label class="block text-sm font-semibold text-gray-800 mb-1">
-                                                Jarak Tarif Dasar (KM)
-                                            </label>
-                                            <p class="text-xs text-gray-400 mb-2">Jarak awal yang sudah dicakup dalam tarif dasar.</p>
-                                            <div class="relative">
-                                                <input type="number" name="base_distance_km" id="base_distance_km" min="0" step="0.5"
-                                                       value="<?php echo htmlspecialchars($settings['base_distance_km'] ?? '2'); ?>"
-                                                       class="block w-full pr-12 pl-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold" required>
-                                                <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-gray-500 text-sm font-semibold">
-                                                    KM
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <!-- Tarif per KM Berikutnya -->
-                                        <div class="bg-gray-50/70 p-4 rounded-xl border border-gray-200">
-                                            <label class="block text-sm font-semibold text-gray-800 mb-1">
-                                                Tarif per KM Berikutnya (Rp/KM)
-                                            </label>
-                                            <p class="text-xs text-gray-400 mb-2">Biaya tambahan tiap kilometer setelah melebihi jarak dasar.</p>
-                                            <div class="relative">
-                                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500 font-semibold text-sm">
-                                                    Rp
-                                                </div>
-                                                <input type="number" name="per_km_cost" id="per_km_cost" min="0" step="500"
-                                                       value="<?php echo htmlspecialchars($settings['per_km_cost'] ?? '2500'); ?>"
-                                                       class="block w-full pl-10 pr-12 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold" required>
-                                                <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-gray-500 text-sm">
-                                                    / km
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <!-- Radius Maksimal -->
-                                        <div class="bg-gray-50/70 p-4 rounded-xl border border-gray-200">
-                                            <label class="block text-sm font-semibold text-gray-800 mb-1">
-                                                Batas Jarak Maksimal Delivery (KM)
-                                            </label>
-                                            <p class="text-xs text-gray-400 mb-2">Pesanan melebihi radius ini tidak dapat diantar (diarahkan ambil sendiri).</p>
-                                            <div class="relative">
-                                                <input type="number" name="max_delivery_distance" id="max_delivery_distance" min="1" step="1"
-                                                       value="<?php echo htmlspecialchars($settings['max_delivery_distance'] ?? '15'); ?>"
-                                                       class="block w-full pr-12 pl-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold" required>
-                                                <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-gray-500 text-sm font-semibold">
-                                                    KM
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <!-- Gratis Ongkir Bersyarat -->
-                                        <div class="md:col-span-2 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 rounded-xl border border-emerald-200">
-                                            <label class="block text-sm font-semibold text-emerald-900 mb-1 flex items-center gap-2">
-                                                <i class="fa-solid fa-gift text-emerald-600"></i> Gratis Ongkir (Minimal Belanja)
-                                            </label>
-                                            <p class="text-xs text-emerald-700 mb-2">Gratis biaya pengiriman jika subtotal belanja pelanggan mencapai nominal ini. Isi <strong>0</strong> untuk menonaktifkan.</p>
-                                            <div class="relative max-w-sm">
-                                                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-emerald-700 font-semibold text-sm">
-                                                    Rp
-                                                </div>
-                                                <input type="number" name="free_shipping_min_order" id="free_shipping_min_order" min="0" step="5000"
-                                                       value="<?php echo htmlspecialchars($settings['free_shipping_min_order'] ?? '0'); ?>"
-                                                       class="block w-full pl-10 pr-3 py-2 bg-white border border-emerald-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 font-semibold">
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Section 3: Live Preview / Simulasi Ongkir -->
-                                <div class="bg-blue-50/60 rounded-xl p-5 border border-blue-200">
-                                    <h4 class="text-sm font-bold text-blue-900 flex items-center gap-2 mb-3">
-                                        <i class="fa-solid fa-vial"></i> Simulasi Perhitungan Ongkir (Live Preview)
-                                    </h4>
-                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                                        <div>
-                                            <label class="block text-xs font-semibold text-blue-800 mb-1">Coba Jarak (KM):</label>
-                                            <input type="number" id="simDistance" value="4.5" min="0" step="0.5" class="w-full px-3 py-1.5 border border-blue-200 rounded-lg text-sm bg-white">
-                                        </div>
-                                        <div>
-                                            <label class="block text-xs font-semibold text-blue-800 mb-1">Coba Total Belanja (Rp):</label>
-                                            <input type="number" id="simSubtotal" value="45000" min="0" step="5000" class="w-full px-3 py-1.5 border border-blue-200 rounded-lg text-sm bg-white">
-                                        </div>
-                                        <div class="p-2.5 bg-white rounded-lg border border-blue-200">
-                                            <p class="text-xs text-gray-500">Estimasi Biaya Ongkir:</p>
-                                            <p class="text-base font-extrabold text-blue-700" id="simResult">Rp 11.250</p>
-                                        </div>
-                                    </div>
-                                    <p class="text-xs text-blue-600 mt-2.5 font-medium" id="simExplanation">
-                                        * Jarak 4.5 km: Tarif dasar (2 km = Rp 5.000) + Sisa 2.5 km x Rp 2.500 = Rp 11.250
-                                    </p>
-                                </div>
-
                                 <div class="flex justify-end pt-2">
                                     <button type="submit"
                                         class="px-6 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all font-semibold text-sm shadow-md shadow-blue-500/20 flex items-center gap-2">
-                                        <i class="fa-solid fa-save"></i> Simpan Pengaturan Pengiriman
+                                        <i class="fa-solid fa-save"></i> Simpan Lokasi Outlet
                                     </button>
                                 </div>
                             </form>
@@ -602,53 +495,41 @@ $activeTab = $_GET['tab'] ?? 'contact';
         url.searchParams.set('tab', tabId);
         window.history.pushState({}, '', url);
 
-        // Jika tab delivery dibuka, pastikan peta terinisialisasi dan render dengan benar
-        if (tabId === 'delivery') {
+        // Jika tab outlet dibuka, pastikan peta terinisialisasi dan render dengan benar
+        if (tabId === 'outlet') {
             setTimeout(() => {
-                if (storeDeliveryMap) {
-                    storeDeliveryMap.invalidateSize();
+                if (storeOutletMap) {
+                    storeOutletMap.invalidateSize();
                 } else {
-                    initStoreDeliveryMap();
+                    initStoreOutletMap();
                 }
             }, 100);
         }
     }
 
     // ==========================================
-    // DELIVERY SETTINGS & LEAFLET MAP LOGIC
+    // OUTLET LOCATION & LEAFLET MAP LOGIC
     // ==========================================
-    let storeDeliveryMap = null;
+    let storeOutletMap = null;
     let storeMarker = null;
-    let storeRadiusCircle = null;
 
-    function initStoreDeliveryMap() {
-        if (storeDeliveryMap) return;
+    function initStoreOutletMap() {
+        if (storeOutletMap) return;
         const latInput = document.getElementById('store_lat');
         const lngInput = document.getElementById('store_lng');
-        const maxDistInput = document.getElementById('max_delivery_distance');
         if (!latInput || !lngInput) return;
 
         let lat = parseFloat(latInput.value) || -5.425217;
         let lng = parseFloat(lngInput.value) || 105.277040;
-        let maxDistKm = parseFloat(maxDistInput ? maxDistInput.value : 15) || 15;
 
-        storeDeliveryMap = L.map('storeDeliveryMap').setView([lat, lng], 13);
+        storeOutletMap = L.map('storeOutletMap').setView([lat, lng], 15);
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors'
-        }).addTo(storeDeliveryMap);
+        }).addTo(storeOutletMap);
 
         // Marker Outlet
-        storeMarker = L.marker([lat, lng], { draggable: true }).addTo(storeDeliveryMap);
-        storeMarker.bindPopup('<b>Lokasi Toko IDEW BAKERY</b><br>Geser untuk menentukan titik akurat toko.').openPopup();
-
-        // Lingkaran Jangkauan Pengiriman Maksimal
-        storeRadiusCircle = L.circle([lat, lng], {
-            color: '#2563eb',
-            fillColor: '#60a5fa',
-            fillOpacity: 0.15,
-            weight: 2,
-            radius: maxDistKm * 1000
-        }).addTo(storeDeliveryMap);
+        storeMarker = L.marker([lat, lng], { draggable: true }).addTo(storeOutletMap);
+        storeMarker.bindPopup('<b>Lokasi Toko IDEW BAKERY</b><br>Geser untuk menentukan titik akurat outlet pengambilan.').openPopup();
 
         // Update saat marker digeser
         storeMarker.on('dragend', function (e) {
@@ -657,31 +538,13 @@ $activeTab = $_GET['tab'] ?? 'contact';
         });
 
         // Update saat peta diklik
-        storeDeliveryMap.on('click', function (e) {
+        storeOutletMap.on('click', function (e) {
             updateStoreCoords(e.latlng.lat, e.latlng.lng);
         });
 
         // Update saat input koordinat diubah manual
         latInput.addEventListener('input', updateMapFromInputs);
         lngInput.addEventListener('input', updateMapFromInputs);
-
-        if (maxDistInput) {
-            maxDistInput.addEventListener('input', function() {
-                let km = parseFloat(this.value) || 15;
-                if (storeRadiusCircle) {
-                    storeRadiusCircle.setRadius(km * 1000);
-                }
-                updateSimulasiOngkir();
-            });
-        }
-
-        // Pasang event listener live simulasi ongkir
-        ['base_shipping_cost', 'base_distance_km', 'per_km_cost', 'free_shipping_min_order', 'simDistance', 'simSubtotal'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.addEventListener('input', updateSimulasiOngkir);
-        });
-
-        updateSimulasiOngkir();
     }
 
     function updateStoreCoords(lat, lng) {
@@ -690,16 +553,14 @@ $activeTab = $_GET['tab'] ?? 'contact';
         if (latInput) latInput.value = lat.toFixed(6);
         if (lngInput) lngInput.value = lng.toFixed(6);
         if (storeMarker) storeMarker.setLatLng([lat, lng]);
-        if (storeRadiusCircle) storeRadiusCircle.setLatLng([lat, lng]);
     }
 
     function updateMapFromInputs() {
         const lat = parseFloat(document.getElementById('store_lat')?.value);
         const lng = parseFloat(document.getElementById('store_lng')?.value);
-        if (!isNaN(lat) && !isNaN(lng) && storeDeliveryMap) {
+        if (!isNaN(lat) && !isNaN(lng) && storeOutletMap) {
             if (storeMarker) storeMarker.setLatLng([lat, lng]);
-            if (storeRadiusCircle) storeRadiusCircle.setLatLng([lat, lng]);
-            storeDeliveryMap.setView([lat, lng]);
+            storeOutletMap.setView([lat, lng]);
         }
     }
 
@@ -713,8 +574,8 @@ $activeTab = $_GET['tab'] ?? 'contact';
                 const lat = pos.coords.latitude;
                 const lng = pos.coords.longitude;
                 updateStoreCoords(lat, lng);
-                if (storeDeliveryMap) {
-                    storeDeliveryMap.setView([lat, lng], 15);
+                if (storeOutletMap) {
+                    storeOutletMap.setView([lat, lng], 15);
                 }
                 showAlert('Koordinat GPS berhasil diperoleh!', true);
             },
@@ -730,8 +591,8 @@ $activeTab = $_GET['tab'] ?? 'contact';
         const idewLat = -5.425217;
         const idewLng = 105.277040;
         updateStoreCoords(idewLat, idewLng);
-        if (storeDeliveryMap) {
-            storeDeliveryMap.setView([idewLat, idewLng], 16);
+        if (storeOutletMap) {
+            storeOutletMap.setView([idewLat, idewLng], 16);
         }
         showAlert('Lokasi berhasil diatur ke Outlet Utama Idew Bakery (Bandar Lampung)!', true);
     }
@@ -774,8 +635,8 @@ $activeTab = $_GET['tab'] ?? 'contact';
                 const lat = parseFloat(target.lat);
                 const lon = parseFloat(target.lon);
                 updateStoreCoords(lat, lon);
-                if (storeDeliveryMap) {
-                    storeDeliveryMap.setView([lat, lon], 16);
+                if (storeOutletMap) {
+                    storeOutletMap.setView([lat, lon], 16);
                 }
                 if (msgEl) {
                     msgEl.className = 'text-xs py-1.5 px-3 rounded-lg bg-green-50 text-green-700 block';
@@ -823,8 +684,8 @@ $activeTab = $_GET['tab'] ?? 'contact';
             const lng = parseFloat(match[2]);
             if (!isNaN(lat) && !isNaN(lng)) {
                 updateStoreCoords(lat, lng);
-                if (storeDeliveryMap) {
-                    storeDeliveryMap.setView([lat, lng], 16);
+                if (storeOutletMap) {
+                    storeOutletMap.setView([lat, lng], 16);
                 }
                 const msgEl = document.getElementById('storeSearchResultMsg');
                 if (msgEl) {
@@ -832,51 +693,6 @@ $activeTab = $_GET['tab'] ?? 'contact';
                     msgEl.innerHTML = `<i class="fa-solid fa-check mr-1"></i> Koordinat berhasil dipasang: <b>${lat.toFixed(6)}, ${lng.toFixed(6)}</b>`;
                 }
             }
-        }
-    }
-
-    function updateSimulasiOngkir() {
-        const baseCost = parseFloat(document.getElementById('base_shipping_cost')?.value) || 0;
-        const baseKm = parseFloat(document.getElementById('base_distance_km')?.value) || 0;
-        const perKm = parseFloat(document.getElementById('per_km_cost')?.value) || 0;
-        const maxKm = parseFloat(document.getElementById('max_delivery_distance')?.value) || 0;
-        const freeMin = parseFloat(document.getElementById('free_shipping_min_order')?.value) || 0;
-
-        const testDist = parseFloat(document.getElementById('simDistance')?.value) || 0;
-        const testSubtotal = parseFloat(document.getElementById('simSubtotal')?.value) || 0;
-
-        const resEl = document.getElementById('simResult');
-        const expEl = document.getElementById('simExplanation');
-        if (!resEl || !expEl) return;
-
-        if (maxKm > 0 && testDist > maxKm) {
-            resEl.textContent = 'Di Luar Jangkauan';
-            resEl.className = 'text-base font-extrabold text-red-600';
-            expEl.textContent = `* Jarak ${testDist} km melebihi batas maksimal pengantaran (${maxKm} km). Opsi pesan antar akan otomatis ditolak sistem.`;
-            return;
-        }
-
-        if (freeMin > 0 && testSubtotal >= freeMin) {
-            resEl.textContent = 'Gratis (Rp 0)';
-            resEl.className = 'text-base font-extrabold text-emerald-600';
-            expEl.textContent = `* Memenuhi syarat promo gratis ongkir (Belanja Rp ${testSubtotal.toLocaleString('id-ID')} >= Rp ${freeMin.toLocaleString('id-ID')}).`;
-            return;
-        }
-
-        let totalOngkir = baseCost;
-        let extraKm = 0;
-        if (testDist > baseKm) {
-            extraKm = testDist - baseKm;
-            totalOngkir += Math.round(extraKm * perKm);
-        }
-
-        resEl.textContent = 'Rp ' + totalOngkir.toLocaleString('id-ID');
-        resEl.className = 'text-base font-extrabold text-blue-700';
-
-        if (testDist <= baseKm) {
-            expEl.textContent = `* Jarak ${testDist} km masih dalam jarak dasar (${baseKm} km), hanya dikenakan tarif dasar Rp ${baseCost.toLocaleString('id-ID')}.`;
-        } else {
-            expEl.textContent = `* Jarak ${testDist} km: Tarif dasar (${baseKm} km = Rp ${baseCost.toLocaleString('id-ID')}) + Tambahan (${extraKm.toFixed(1)} km x Rp ${perKm.toLocaleString('id-ID')} = Rp ${(Math.round(extraKm * perKm)).toLocaleString('id-ID')}).`;
         }
     }
 
@@ -984,7 +800,8 @@ $activeTab = $_GET['tab'] ?? 'contact';
     document.addEventListener('DOMContentLoaded', () => {
         // Initialize active tab
         const urlParams = new URLSearchParams(window.location.search);
-        const activeTab = urlParams.get('tab') || 'contact';
+        let activeTab = urlParams.get('tab') || 'contact';
+        if (activeTab === 'delivery') activeTab = 'outlet';
         showTab(activeTab);
 
         // Initialize operating hours

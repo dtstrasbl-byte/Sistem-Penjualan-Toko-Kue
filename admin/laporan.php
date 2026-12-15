@@ -187,7 +187,7 @@ require_once 'config.php';
 let currentPeriod = '30d';
 let charts = {};
 const fmt = v => 'Rp ' + Number(v).toLocaleString('id-ID');
-const statusCfg = {pending:['Pending','bg-amber-100 text-amber-700'],diproses:['Diproses','bg-blue-100 text-blue-700'],dikirim:['Dikirim','bg-indigo-100 text-indigo-700'],selesai:['Selesai','bg-emerald-100 text-emerald-700'],dibatalkan:['Dibatalkan','bg-red-100 text-red-700']};
+const statusCfg = {pending:['Pending','bg-amber-100 text-amber-700'],diproses:['Diproses','bg-blue-100 text-blue-700'],siap_diambil:['Siap Diambil','bg-indigo-100 text-indigo-700'],selesai:['Selesai','bg-emerald-100 text-emerald-700'],dibatalkan:['Dibatalkan','bg-red-100 text-red-700']};
 
 function switchTab(tab) {
     document.querySelectorAll('.tab-btn').forEach(b => { b.classList.remove('active'); });
@@ -328,7 +328,7 @@ function renderRevenue(data) {
         type: 'doughnut',
         data: {
             labels: data.payment.labels,
-            datasets: [{ data: data.payment.data, backgroundColor: ['#3b82f6','#10b981','#8b5cf6'], hoverOffset: 8, borderWidth: 2 }]
+            datasets: [{ data: data.payment.data, backgroundColor: ['#8b5cf6','#10b981','#3b82f6','#f59e0b'], hoverOffset: 8, borderWidth: 2 }]
         },
         options: {
             responsive: true, maintainAspectRatio: false,

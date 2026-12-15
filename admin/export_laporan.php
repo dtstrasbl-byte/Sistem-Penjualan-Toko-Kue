@@ -58,8 +58,8 @@ try {
                     FROM orders o WHERE $dateCondition $statusFilter ORDER BY o.created_at DESC";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
-            $paymentLabels = ['transfer' => 'Transfer Bank', 'cod' => 'COD', 'qris' => 'QRIS'];
-            $statusLabels = ['pending' => 'Pending', 'diproses' => 'Diproses', 'dikirim' => 'Dikirim', 'selesai' => 'Selesai', 'dibatalkan' => 'Dibatalkan'];
+            $paymentLabels = ['qris' => 'QRIS', 'tunai' => 'Tunai', 'transfer' => 'Transfer Bank', 'cod' => 'COD'];
+            $statusLabels = ['pending' => 'Pending', 'diproses' => 'Diproses', 'siap_diambil' => 'Siap Diambil', 'selesai' => 'Selesai', 'dibatalkan' => 'Dibatalkan'];
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 fputcsv($output, [
                     $row['order_code'],

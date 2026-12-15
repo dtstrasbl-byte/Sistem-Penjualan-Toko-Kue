@@ -6,11 +6,44 @@ require_once 'customer_auth.php';
 $storeLat = (float)getSetting($conn, 'store_lat', '-5.425217');
 $storeLng = (float)getSetting($conn, 'store_lng', '105.277040');
 $storeAddress = getSetting($conn, 'address', 'Outlet IDEW BAKERY');
-$baseShippingCost = (int)getSetting($conn, 'base_shipping_cost', '5000');
-$baseDistanceKm = (float)getSetting($conn, 'base_distance_km', '2');
-$perKmCost = (int)getSetting($conn, 'per_km_cost', '2500');
-$maxDeliveryDistance = (float)getSetting($conn, 'max_delivery_distance', '15');
-$freeShippingMinOrder = (int)getSetting($conn, 'free_shipping_min_order', '0');
+$weekdayClosed = getSetting($conn, 'weekday_closed', '0') === '1';
+$weekendClosed = getSetting($conn, 'weekend_closed', '0') === '1';
+$weekdayOpen = getSetting($conn, 'weekday_open', '08:00');
+$weekdayClose = getSetting($conn, 'weekday_close', '17:00');
+$weekendOpen = getSetting($conn, 'weekend_open', '10:00');
+$weekendClose = getSetting($conn, 'weekend_close', '15:00');
+$storeMapsUrl = 'https://www.google.com/maps/search/?api=1&query=' . urlencode($storeLat . ',' . $storeLng);
+
+$todayDate = date('Y-m-d');
+$defaultDate = $todayDate;
+for ($i = 0; $i < 7; $i++) {
+    $candidate = date('Y-m-d', strtotime("+$i days"));
+    $dow = (int)date('N', strtotime($candidate));
+    $isWknd = ($dow >= 6);
+    if (($isWknd && !$weekendClosed) || (!$isWknd && !$weekdayClosed)) {
+        $defaultDate = $candidate;
+        break;
+    }
+}
+$defaultDow = (int)date('N', strtotime($defaultDate));
+$defaultOpen = ($defaultDow >= 6) ? $weekendOpen : $weekdayOpen;
+$defaultClose = ($defaultDow >= 6) ? $weekendClose : $weekdayClose;
+$defaultTime = $defaultOpen;
+if ($defaultDate === $todayDate) {
+    $twoHoursLater = date('H:i', strtotime('+2 hours'));
+    if ($twoHoursLater > $defaultOpen && $twoHoursLater <= $defaultClose) {
+        $defaultTime = $twoHoursLater;
+    } elseif ($twoHoursLater > $defaultClose && !($weekdayClosed && $weekendClosed)) {
+        // Jika sudah lewat jam tutup hari ini, geser ke besok jika besok buka
+        $tomorrow = date('Y-m-d', strtotime('+1 day'));
+        $tDow = (int)date('N', strtotime($tomorrow));
+        $tIsWknd = ($tDow >= 6);
+        if (($tIsWknd && !$weekendClosed) || (!$tIsWknd && !$weekdayClosed)) {
+            $defaultDate = $tomorrow;
+            $defaultTime = $tIsWknd ? $weekendOpen : $weekdayOpen;
+        }
+    }
+}
 
 include 'header.php';
 
@@ -57,7 +90,7 @@ if (!$isLoggedIn):
                 <div>
                     <p class="text-sm font-semibold text-blue-800 mb-1">Kenapa harus login?</p>
                     <ul class="text-xs text-blue-600 space-y-1">
-                        <li><i class="fas fa-check mr-1"></i> Melacak status pesanan Anda</li>
+                        <li><i class="fas fa-check mr-1"></i> Melacak status pesanan hingga siap diambil</li>
                         <li><i class="fas fa-check mr-1"></i> Melihat riwayat pembelian</li>
                         <li><i class="fas fa-check mr-1"></i> Checkout lebih cepat di lain waktu</li>
                     </ul>
@@ -146,27 +179,7 @@ if (!$isLoggedIn):
         background: #eff6ff;
         box-shadow: 0 0 0 3px rgba(59,130,246,0.1);
     }
-
-    .delivery-option {
-        border: 2px solid #e2e8f0;
-        border-radius: 16px;
-        padding: 16px;
-        cursor: pointer;
-        transition: all 0.25s ease;
-        background: #ffffff;
-    }
-    .delivery-option:hover {
-        border-color: #93c5fd;
-        background: #f0f9ff;
-    }
-    .delivery-option.selected {
-        border-color: #3b82f6;
-        background: #eff6ff;
-        box-shadow: 0 0 0 3px rgba(59,130,246,0.15);
-    }
 </style>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
 <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
     <!-- Steps Indicator -->
@@ -181,7 +194,7 @@ if (!$isLoggedIn):
         <div class="checkout-step" id="step2">
             <div class="flex flex-col items-center">
                 <div class="step-number">2</div>
-                <span class="text-xs font-semibold mt-2 text-gray-400">Data Diri</span>
+                <span class="text-xs font-semibold mt-2 text-gray-400">Pengambilan &amp; Bayar</span>
             </div>
         </div>
         <div class="step-connector mx-3" id="connector2"></div>
@@ -222,18 +235,15 @@ if (!$isLoggedIn):
         </div>
     </div>
 
-    <!-- Step 2: Customer Info Form -->
+    <!-- Step 2: Customer Info Form (Self Pick-up Only) -->
     <div id="sectionForm" class="hidden">
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
             <!-- Form -->
             <div class="lg:col-span-3">
                 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
                     <h2 class="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                        <i class="fas fa-user text-blue-500"></i> Data Pemesan
+                        <i class="fas fa-user text-blue-500"></i> Data Pemesan &amp; Jadwal Pengambilan
                     </h2>
-                    
-
-
 
                     <form id="checkoutForm" onsubmit="return false;">
                         <div class="space-y-5">
@@ -242,167 +252,68 @@ if (!$isLoggedIn):
                                 <input type="text" id="customerName" class="input-field" placeholder="Masukkan nama lengkap" value="<?php echo $isLoggedIn ? htmlspecialchars($customerData['nama']) : ''; ?>" required>
                             </div>
                             <div>
-                                <label class="block text-sm font-semibold text-gray-700 mb-2">Nomor Telepon <span class="text-red-500">*</span></label>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Nomor WhatsApp / Telepon <span class="text-red-500">*</span></label>
                                 <input type="tel" id="customerPhone" class="input-field" placeholder="08xxxxxxxxxx" value="<?php echo $isLoggedIn ? htmlspecialchars($customerData['phone']) : ''; ?>" required>
                             </div>
-                            <!-- Metode Pengiriman (Pick-up vs Delivery) -->
-                            <div>
-                                <label class="block text-sm font-semibold text-gray-700 mb-2">Metode Pengiriman <span class="text-red-500">*</span></label>
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                                    <!-- Opsi 1: Ambil di Toko -->
-                                    <div class="delivery-option selected" onclick="selectDelivery('pickup', this)" id="optPickup">
-                                        <div class="flex items-start gap-3">
-                                            <div class="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0 text-amber-600">
-                                                <i class="fas fa-store text-lg"></i>
-                                            </div>
-                                            <div class="flex-1">
-                                                <div class="flex items-center justify-between">
-                                                    <p class="font-bold text-sm text-gray-800">Ambil di Toko</p>
-                                                    <span class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">Gratis</span>
-                                                </div>
-                                                <p class="text-xs text-gray-500 mt-0.5">Ambil pesanan langsung ke outlet</p>
-                                            </div>
+
+                            <!-- Informasi Pengambilan di Outlet -->
+                            <div class="p-4 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-3">
+                                <div class="flex items-start gap-3">
+                                    <div class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                                        <i class="fas fa-store text-base"></i>
+                                    </div>
+                                    <div class="flex-1 text-xs text-amber-950 leading-relaxed">
+                                        <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                            <p class="font-bold text-sm text-amber-950">Ambil Langsung di Outlet (Self Pick-up)</p>
+                                            <span class="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">Tanpa Ongkir (Rp 0)</span>
                                         </div>
-                                    </div>
-
-                                    <!-- Opsi 2: Pesan Antar -->
-                                    <div class="delivery-option" onclick="selectDelivery('delivery', this)" id="optDelivery">
-                                        <div class="flex items-start gap-3">
-                                            <div class="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center flex-shrink-0 text-blue-600">
-                                                <i class="fas fa-motorcycle text-lg"></i>
-                                            </div>
-                                            <div class="flex-1">
-                                                <div class="flex items-center justify-between">
-                                                    <p class="font-bold text-sm text-gray-800">Pesan Antar (Delivery)</p>
-                                                    <span class="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full" id="badgeDeliveryFare">Berdasarkan Jarak</span>
-                                                </div>
-                                                <p class="text-xs text-gray-500 mt-0.5">Diantar kurir langsung ke rumah</p>
-                                            </div>
+                                        <p class="font-medium text-amber-900"><?php echo htmlspecialchars($storeAddress); ?></p>
+                                        <div class="mt-2 pt-2 border-t border-amber-200/70 text-[11px] text-amber-800 space-y-0.5">
+                                            <p><i class="fas fa-clock mr-1.5"></i><strong>Jam Buka:</strong> Sen-Jum <?php echo $weekdayClosed ? 'Tutup' : htmlspecialchars($weekdayOpen . ' - ' . $weekdayClose); ?> | Sab-Min <?php echo $weekendClosed ? 'Tutup' : htmlspecialchars($weekendOpen . ' - ' . $weekendClose); ?></p>
+                                            <p><i class="fas fa-info-circle mr-1.5"></i>Pesanan dikelola bertahap oleh admin sampai berstatus <strong>"Siap Diambil"</strong> di outlet.</p>
                                         </div>
-                                    </div>
-                                </div>
-
-                                <!-- Detail Info Ambil di Toko -->
-                                <div id="pickupInfoSection" class="p-4 bg-amber-50/80 border border-amber-200 rounded-xl flex items-start gap-3">
-                                    <i class="fas fa-store text-amber-600 mt-1 flex-shrink-0"></i>
-                                    <div class="text-xs text-amber-900 leading-relaxed">
-                                        <p class="font-bold text-sm mb-1 text-amber-950">Lokasi Outlet Pengambilan:</p>
-                                        <p class="font-medium"><?php echo htmlspecialchars($storeAddress); ?></p>
-                                        <p class="text-amber-700 mt-1.5"><i class="fas fa-info-circle mr-1"></i>Pesanan Anda akan disiapkan dan dapat diambil saat status pesanan <strong>"Diproses / Siap Diambil"</strong>.</p>
-                                    </div>
-                                </div>
-
-                                <!-- Detail Section Pesan Antar (Peta + Alamat Lengkap) -->
-                                <div id="deliveryMapSection" class="hidden space-y-3">
-                                    <!-- Search input for customer location -->
-                                    <div class="relative">
-                                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-blue-500 text-xs">
-                                            <i class="fas fa-search"></i>
+                                        <div class="mt-3">
+                                            <a href="<?php echo htmlspecialchars($storeMapsUrl); ?>" target="_blank"
+                                               class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-semibold transition-all shadow-sm">
+                                                <i class="fas fa-map-marker-alt text-red-500"></i> Petunjuk Arah Google Maps
+                                            </a>
                                         </div>
-                                        <input type="text" id="searchCustomerLocation" 
-                                               placeholder="Ketik kelurahan / jalan / patokan (misal: Kedamaian, Sukabumi, Jl. Hayam Wuruk)"
-                                               class="w-full pl-9 pr-20 py-2.5 text-xs border border-blue-200 rounded-xl focus:ring-2 focus:ring-blue-500 bg-blue-50/20"
-                                               onkeydown="if(event.key==='Enter'){event.preventDefault();searchCustomerMapLocation();}">
-                                        <button type="button" onclick="searchCustomerMapLocation()" id="btnSearchCustomerMap"
-                                                class="absolute right-1 top-1 bottom-1 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-all">
-                                            Cari
-                                        </button>
-                                    </div>
-                                    <div id="customerSearchMsg" class="hidden text-xs py-1.5 px-3 rounded-lg"></div>
-
-                                    <!-- Container Peta Leaflet -->
-                                    <div class="border border-blue-200 rounded-2xl overflow-hidden bg-white shadow-sm">
-                                        <div class="p-3 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                            <div class="flex items-center gap-2">
-                                                <i class="fas fa-map-marked-alt text-blue-600 text-sm"></i>
-                                                <span class="text-xs font-bold text-blue-900">Geser Pin atau Klik Peta untuk Titik Rumah</span>
-                                            </div>
-                                            <button type="button" onclick="locateCustomerGPS()" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-all">
-                                                <i class="fas fa-crosshairs"></i> 📍 Gunakan GPS Saya
-                                            </button>
-                                        </div>
-
-                                        <div id="customerDeliveryMap" style="height: 250px; width: 100%; z-index: 1;"></div>
-
-                                        <!-- Distance & Shipping Cost Real-time Bar -->
-                                        <div class="p-3 bg-white border-t border-gray-100 flex flex-wrap items-center justify-between gap-3 text-xs">
-                                            <div class="flex items-center gap-2 text-gray-600">
-                                                <i class="fas fa-route text-blue-500"></i>
-                                                <span>Jarak Tempuh: <strong id="lblDistance" class="text-gray-900 text-sm">-- km</strong></span>
-                                            </div>
-                                            <div class="flex items-center gap-2">
-                                                <span class="text-gray-500">Biaya Ongkir:</span>
-                                                <span class="text-sm font-extrabold text-blue-600" id="lblShippingCost">Rp 0</span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <!-- Warning Alert jika di luar jangkauan -->
-                                    <div id="outOfRangeAlert" class="hidden p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700">
-                                        <i class="fas fa-exclamation-triangle text-red-500 mt-0.5 text-sm flex-shrink-0"></i>
-                                        <div>
-                                            <strong class="font-bold">Di Luar Jangkauan Kurir!</strong>
-                                            <p id="outOfRangeMsg">Lokasi Anda melebihi batas jangkauan pengantaran kami (maks. <?= $maxDeliveryDistance ?> km). Silakan pilih opsi <strong>Ambil di Toko</strong>.</p>
-                                        </div>
-                                    </div>
-
-                                    <!-- Info Promo Gratis Ongkir jika ada -->
-                                    <?php if ($freeShippingMinOrder > 0): ?>
-                                    <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-xs text-emerald-800">
-                                        <i class="fas fa-gift text-emerald-600 text-sm"></i>
-                                        <span>Dapatkan <strong>Gratis Ongkir</strong> untuk belanja minimal <strong>Rp <?php echo number_format($freeShippingMinOrder, 0, ',', '.'); ?></strong> (dalam radius <?= $maxDeliveryDistance ?> km).</span>
-                                    </div>
-                                    <?php endif; ?>
-
-                                    <!-- Alamat Lengkap & Patokan -->
-                                    <div id="customerAddressWrapper">
-                                        <label class="block text-sm font-semibold text-gray-700 mb-1.5">Alamat Pengiriman Lengkap & Patokan Rumah <span class="text-red-500">*</span></label>
-                                        <textarea id="customerAddress" class="input-field" rows="3" placeholder="Contoh: Jl. Mawar No. 15, RT 02/RW 05 (Pagar putih, samping Masjid At-Taqwa)"><?php echo $isLoggedIn ? htmlspecialchars($customerData['alamat']) : ''; ?></textarea>
-                                        <p class="text-[11px] text-gray-400 mt-1">Sertakan detail alamat lengkap dan patokan agar kurir mudah menemukan rumah Anda.</p>
                                     </div>
                                 </div>
                             </div>
 
-                            <!-- Hidden inputs for delivery metadata -->
-                            <input type="hidden" id="deliveryType" value="pickup">
-                            <input type="hidden" id="distanceKm" value="0">
-                            <input type="hidden" id="shippingCost" value="0">
-                            <input type="hidden" id="customerLat" value="">
-                            <input type="hidden" id="customerLng" value="">
+                            <!-- Jadwal Perkiraan Pengambilan -->
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Rencana Pengambilan di Toko <span class="text-red-500">*</span></label>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block text-xs text-gray-500 mb-1" for="pickupDate">Tanggal Ambil</label>
+                                        <input type="date" id="pickupDate" class="input-field" min="<?php echo $todayDate; ?>" value="<?php echo $defaultDate; ?>" required>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs text-gray-500 mb-1" for="pickupTime">Perkiraan Jam Ambil</label>
+                                        <input type="time" id="pickupTime" class="input-field" value="<?php echo $defaultTime; ?>" required>
+                                    </div>
+                                </div>
+                                <div id="closedDayAlert" class="hidden mt-2 p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center gap-2">
+                                    <i class="fas fa-exclamation-circle flex-shrink-0"></i>
+                                    <span>Outlet tutup pada hari yang Anda pilih. Silakan pilih tanggal pengambilan lain.</span>
+                                </div>
+                                <p class="text-[11px] text-gray-400 mt-1.5">Jadwal ini membantu tim dapur menyiapkan pesanan Anda tepat waktu sebelum Anda tiba.</p>
+                            </div>
+
                             <div>
                                 <label class="block text-sm font-semibold text-gray-700 mb-2">Catatan Pesanan</label>
-                                <textarea id="orderNotes" class="input-field" rows="2" placeholder="Catatan tambahan (opsional)"></textarea>
+                                <textarea id="orderNotes" class="input-field" rows="2" placeholder="Contoh: Tulisan ucapan di kue, permintaan lilin, dll (opsional)"></textarea>
                             </div>
 
-                            <!-- Payment Method -->
+                            <!-- Payment Method (QRIS & Tunai Only) -->
                             <div>
                                 <label class="block text-sm font-semibold text-gray-700 mb-3">Metode Pembayaran <span class="text-red-500">*</span></label>
-                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                    <div class="payment-option selected" onclick="selectPayment('transfer', this)">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div class="payment-option selected" onclick="selectPayment('qris', this)">
                                         <div class="flex items-center gap-3">
-                                            <div class="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center">
-                                                <i class="fas fa-university text-blue-600"></i>
-                                            </div>
-                                            <div>
-                                                <p class="font-semibold text-sm text-gray-800">Transfer Bank</p>
-                                                <p class="text-xs text-gray-500">BCA / BNI / BRI</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="payment-option" onclick="selectPayment('cod', this)">
-                                        <div class="flex items-center gap-3">
-                                            <div class="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center">
-                                                <i class="fas fa-money-bill-wave text-emerald-600"></i>
-                                            </div>
-                                            <div>
-                                                <p class="font-semibold text-sm text-gray-800">COD</p>
-                                                <p class="text-xs text-gray-500">Bayar di tempat</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="payment-option" onclick="selectPayment('qris', this)">
-                                        <div class="flex items-center gap-3">
-                                            <div class="w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center">
+                                            <div class="w-10 h-10 rounded-xl bg-purple-100 flex items-center justify-center flex-shrink-0">
                                                 <i class="fas fa-qrcode text-purple-600"></i>
                                             </div>
                                             <div>
@@ -411,24 +322,47 @@ if (!$isLoggedIn):
                                             </div>
                                         </div>
                                     </div>
+                                    <div class="payment-option" onclick="selectPayment('tunai', this)">
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center flex-shrink-0">
+                                                <i class="fas fa-money-bill-wave text-emerald-600"></i>
+                                            </div>
+                                            <div>
+                                                <p class="font-semibold text-sm text-gray-800">Tunai (Di Toko)</p>
+                                                <p class="text-xs text-gray-500">Bayar di kasir saat ambil</p>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <!-- QRIS QR Code Display -->
-                                <div id="qrisSection" class="hidden mt-4 animate-fadeIn">
+                                <div id="qrisSection" class="mt-4 animate-fadeIn">
                                     <div class="bg-gradient-to-br from-purple-50 to-indigo-50 border-2 border-dashed border-purple-200 rounded-2xl p-6 text-center">
                                         <div class="inline-flex items-center gap-2 bg-purple-100 rounded-full px-4 py-1.5 mb-4">
                                             <i class="fas fa-qrcode text-purple-600 text-xs"></i>
                                             <span class="text-purple-700 text-xs font-bold">Scan QRIS untuk Pembayaran</span>
                                         </div>
                                         <div class="bg-white rounded-xl p-4 inline-block shadow-sm border border-purple-100 mb-3">
-                                            <img src="img/qris_idew_bakery.png" alt="QRIS IDEW BAKERY" class="w-56 h-56 object-contain mx-auto">
+                                            <?php $qrisVer = file_exists('img/qris_idew_bakery.png') ? filemtime('img/qris_idew_bakery.png') : time(); ?>
+                                            <img src="img/qris_idew_bakery.png?v=<?php echo $qrisVer; ?>" alt="QRIS IDEW BAKERY" class="w-56 h-56 object-contain mx-auto">
                                         </div>
                                         <p class="text-sm font-semibold text-gray-700">IDEW BAKERY</p>
                                         <p class="text-xs text-gray-500 mt-1">Scan menggunakan aplikasi e-wallet, mobile banking, atau aplikasi pembayaran yang mendukung QRIS</p>
                                     </div>
                                 </div>
+
+                                <!-- Tunai Info Display -->
+                                <div id="tunaiSection" class="hidden mt-4 animate-fadeIn">
+                                    <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
+                                        <i class="fas fa-cash-register text-emerald-600 mt-0.5 text-base flex-shrink-0"></i>
+                                        <div class="text-xs text-emerald-900 leading-relaxed">
+                                            <p class="font-bold text-sm mb-0.5">Pembayaran Tunai di Kasir Outlet</p>
+                                            <p>Anda dapat melakukan pembayaran tunai langsung kepada kasir di outlet IDEW BAKERY saat mengambil pesanan Anda.</p>
+                                        </div>
+                                    </div>
                                 </div>
-                                <input type="hidden" id="paymentMethod" value="transfer">
+
+                                <input type="hidden" id="paymentMethod" value="qris">
                             </div>
                         </div>
 
@@ -461,8 +395,12 @@ if (!$isLoggedIn):
                             <span class="font-semibold text-gray-800" id="miniSubtotal">Rp 0</span>
                         </div>
                         <div class="flex justify-between items-center text-sm">
-                            <span class="text-gray-500" id="miniShippingLabel">Pengiriman (Ambil di Toko)</span>
-                            <span class="font-semibold text-emerald-600" id="miniShippingCost">Gratis (Rp 0)</span>
+                            <span class="text-gray-500">Metode Pengambilan</span>
+                            <span class="font-semibold text-amber-700">Ambil di Toko (Rp 0)</span>
+                        </div>
+                        <div class="flex justify-between items-center text-sm">
+                            <span class="text-gray-500">Jadwal Ambil</span>
+                            <span class="font-semibold text-gray-800 text-right" id="miniPickupSchedule">-</span>
                         </div>
                         <div class="border-t border-dashed border-gray-200 pt-2 flex justify-between items-center">
                             <span class="font-bold text-gray-800">Total Pembayaran</span>
@@ -476,23 +414,32 @@ if (!$isLoggedIn):
 
     <!-- Step 3: Success -->
     <div id="sectionSuccess" class="hidden">
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-10 text-center max-w-2xl mx-auto">
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 sm:p-10 text-center max-w-2xl mx-auto">
             <div class="success-checkmark w-20 h-20 mx-auto bg-gradient-to-br from-green-400 to-emerald-500 rounded-full flex items-center justify-center mb-6 shadow-lg shadow-green-500/30">
                 <i class="fas fa-check text-white text-3xl"></i>
             </div>
             <h2 class="text-2xl font-extrabold text-gray-900 mb-2">Pesanan Berhasil Dibuat!</h2>
-            <p class="text-gray-500 mb-6">Terima kasih atas pesanan Anda. Berikut adalah kode pesanan Anda:</p>
+            <p class="text-gray-500 mb-6">Pesanan Anda telah masuk dan sedang menunggu konfirmasi admin.</p>
 
             <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border-2 border-dashed border-blue-200 rounded-2xl p-6 mb-6 inline-block">
                 <p class="text-sm text-gray-500 mb-1">Kode Pesanan</p>
                 <p class="text-3xl font-extrabold text-blue-600 tracking-wider" id="successOrderCode">ORD-XXXXXX</p>
             </div>
 
-            <p class="text-sm text-gray-500 mb-8">Anda dapat melihat status pesanan ini di halaman Riwayat Pesanan.</p>
+            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-left text-xs text-amber-950 mb-6 space-y-1.5">
+                <p><i class="fas fa-calendar-check text-amber-600 mr-1.5"></i><strong>Rencana Pengambilan:</strong> <span id="successPickupSchedule">-</span></p>
+                <p><i class="fas fa-wallet text-amber-600 mr-1.5"></i><strong>Pembayaran:</strong> <span id="successPaymentLabel">-</span></p>
+                <p><i class="fas fa-store text-amber-600 mr-1.5"></i><strong>Lokasi Outlet:</strong> <?php echo htmlspecialchars($storeAddress); ?></p>
+            </div>
+
+            <p class="text-sm text-gray-500 mb-8">Pantau proses pembuatan pesanan Anda di halaman <strong>Riwayat Pesanan</strong>. Anda dapat langsung mengambil pesanan ke outlet setelah status berubah menjadi <strong>Siap Diambil</strong>.</p>
 
             <div class="flex flex-col sm:flex-row gap-3 justify-center">
-                <a href="tracking.php" class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-semibold text-sm hover:shadow-lg hover:shadow-blue-500/25 transition-all">
-                    <i class="fas fa-shopping-bag"></i> Riwayat Pesanan
+                <a href="tracking.php" id="btnTrackOrder" class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-semibold text-sm hover:shadow-lg hover:shadow-blue-500/25 transition-all">
+                    <i class="fas fa-clipboard-list"></i> Pantau Status Pesanan
+                </a>
+                <a href="<?php echo htmlspecialchars($storeMapsUrl); ?>" target="_blank" class="inline-flex items-center justify-center gap-2 border border-amber-300 bg-amber-50 text-amber-900 px-6 py-3 rounded-xl font-semibold text-sm hover:bg-amber-100 transition-all">
+                    <i class="fas fa-map-marker-alt text-red-500"></i> Lokasi Outlet
                 </a>
                 <a href="products.php" class="inline-flex items-center justify-center gap-2 border border-gray-200 text-gray-600 px-6 py-3 rounded-xl font-semibold text-sm hover:bg-gray-50 transition-all">
                     <i class="fas fa-shopping-bag"></i> Belanja Lagi
@@ -504,28 +451,12 @@ if (!$isLoggedIn):
 
 <script src="js/cart.js"></script>
 <script>
-window.DELIVERY_CONFIG = {
-    storeLat: <?php echo json_encode($storeLat); ?>,
-    storeLng: <?php echo json_encode($storeLng); ?>,
-    storeAddress: <?php echo json_encode($storeAddress); ?>,
-    baseShippingCost: <?php echo $baseShippingCost; ?>,
-    baseDistanceKm: <?php echo $baseDistanceKm; ?>,
-    perKmCost: <?php echo $perKmCost; ?>,
-    maxDeliveryDistance: <?php echo $maxDeliveryDistance; ?>,
-    freeShippingMinOrder: <?php echo $freeShippingMinOrder; ?>
+window.OUTLET_CONFIG = {
+    weekdayClosed: <?php echo $weekdayClosed ? 'true' : 'false'; ?>,
+    weekendClosed: <?php echo $weekendClosed ? 'true' : 'false'; ?>
 };
 
-let selectedPayment = 'transfer';
-let selectedDelivery = 'pickup';
-let currentDistanceKm = 0;
-let currentShippingCost = 0;
-let customerLat = null;
-let customerLng = null;
-
-let customerMap = null;
-let customerMarker = null;
-let storeMarker = null;
-let routePolyline = null;
+let selectedPayment = 'qris';
 
 function renderCheckoutSummary() {
     const items = cart.getCart();
@@ -572,7 +503,8 @@ function renderCheckoutSummary() {
     container.innerHTML = html;
     miniContainer.innerHTML = miniHtml;
     document.getElementById('checkoutTotal').textContent = cart.formatPrice(cart.getTotal());
-    updateTotalsWithShipping();
+    updateTotals();
+    updatePickupPreview();
 }
 
 function escapeHtml(text) {
@@ -581,332 +513,48 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 
-// ==========================================
-// METODE PENGIRIMAN & PERHITUNGAN ONGKIR
-// ==========================================
-function selectDelivery(type, el) {
-    selectedDelivery = type;
-    document.getElementById('deliveryType').value = type;
-
-    document.querySelectorAll('.delivery-option').forEach(opt => opt.classList.remove('selected'));
-    if (el) el.classList.add('selected');
-
-    const pickupSection = document.getElementById('pickupInfoSection');
-    const deliveryMapSection = document.getElementById('deliveryMapSection');
-    const btnSubmit = document.getElementById('btnSubmit');
-
-    if (type === 'pickup') {
-        pickupSection.classList.remove('hidden');
-        deliveryMapSection.classList.add('hidden');
-        currentDistanceKm = 0;
-        currentShippingCost = 0;
-        document.getElementById('distanceKm').value = 0;
-        document.getElementById('shippingCost').value = 0;
-        if (btnSubmit) {
-            btnSubmit.disabled = false;
-            btnSubmit.classList.remove('opacity-50', 'cursor-not-allowed');
-        }
-        updateTotalsWithShipping();
-    } else {
-        pickupSection.classList.add('hidden');
-        deliveryMapSection.classList.remove('hidden');
-
-        // Init map jika belum
-        setTimeout(() => {
-            if (!customerMap) {
-                initCustomerDeliveryMap();
-            } else {
-                customerMap.invalidateSize();
-            }
-
-            // Jika belum ada titik pelanggan, set default dekat toko & hitung
-            if (customerLat === null || customerLng === null) {
-                const defaultLat = window.DELIVERY_CONFIG.storeLat + 0.012;
-                const defaultLng = window.DELIVERY_CONFIG.storeLng + 0.012;
-                updateCustomerMarker(defaultLat, defaultLng);
-            } else {
-                recalculateDeliveryCost();
-            }
-        }, 100);
-    }
-}
-
-function initCustomerDeliveryMap() {
-    if (customerMap) return;
-    const cfg = window.DELIVERY_CONFIG;
-    const mapContainer = document.getElementById('customerDeliveryMap');
-    if (!mapContainer) return;
-
-    customerMap = L.map('customerDeliveryMap').setView([cfg.storeLat, cfg.storeLng], 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap'
-    }).addTo(customerMap);
-
-    // Marker Toko Idew Bakery (Icon Toko Merah)
-    const storeIcon = L.divIcon({
-        className: 'custom-store-pin',
-        html: '<div style="background:#dc2626;color:white;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(220,38,38,0.4);border:2px solid white;"><i class="fas fa-store text-xs"></i></div>',
-        iconSize: [32, 32],
-        iconAnchor: [16, 16]
-    });
-    storeMarker = L.marker([cfg.storeLat, cfg.storeLng], { icon: storeIcon }).addTo(customerMap);
-    storeMarker.bindPopup(`<b>${escapeHtml(cfg.storeAddress)}</b><br><span class="text-xs text-gray-500">Outlet Utama Idew Bakery</span>`);
-
-    // Polyline garis rute pengantaran
-    routePolyline = L.polyline([], {
-        color: '#2563eb',
-        weight: 3,
-        dashArray: '6, 8',
-        opacity: 0.8
-    }).addTo(customerMap);
-
-    // Klik peta untuk memindahkan pin lokasi pelanggan
-    customerMap.on('click', function(e) {
-        updateCustomerMarker(e.latlng.lat, e.latlng.lng);
-    });
-}
-
-function updateCustomerMarker(lat, lng) {
-    customerLat = lat;
-    customerLng = lng;
-    document.getElementById('customerLat').value = lat.toFixed(6);
-    document.getElementById('customerLng').value = lng.toFixed(6);
-
-    const cfg = window.DELIVERY_CONFIG;
-
-    if (!customerMarker) {
-        const customerIcon = L.divIcon({
-            className: 'custom-customer-pin',
-            html: '<div style="background:#2563eb;color:white;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(37,99,235,0.45);border:2px solid white;cursor:grab;"><i class="fas fa-home text-xs"></i></div>',
-            iconSize: [34, 34],
-            iconAnchor: [17, 17]
-        });
-
-        customerMarker = L.marker([lat, lng], { draggable: true, icon: customerIcon }).addTo(customerMap);
-        customerMarker.bindPopup('<b>Lokasi Anda</b><br><span class="text-xs text-gray-500">Geser pin ke titik tepat rumah Anda</span>').openPopup();
-
-        customerMarker.on('dragend', function(e) {
-            const pos = e.target.getLatLng();
-            updateCustomerMarker(pos.lat, pos.lng);
-        });
-    } else {
-        customerMarker.setLatLng([lat, lng]);
-    }
-
-    // Update garis rute
-    if (routePolyline && storeMarker) {
-        routePolyline.setLatLngs([
-            [cfg.storeLat, cfg.storeLng],
-            [lat, lng]
-        ]);
-    }
-
-    recalculateDeliveryCost();
-}
-
-// Rumus Haversine * 1.2 untuk estimasi jarak tempuh jalan raya
-function calculateHaversineDistance(lat1, lon1, lat2, lon2) {
-    const R = 6371; // km
-    const dLat = (lat2 - lat1) * Math.PI / 180;
-    const dLon = (lon2 - lon1) * Math.PI / 180;
-    const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-        Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    const straightKm = R * c;
-    // Kalibrasi faktor kelokan jalan raya ~1.2x
-    const roadKm = straightKm * 1.2;
-    return Math.max(0.1, Math.round(roadKm * 10) / 10);
-}
-
-function recalculateDeliveryCost() {
-    if (selectedDelivery !== 'delivery' || customerLat === null || customerLng === null) return;
-
-    const cfg = window.DELIVERY_CONFIG;
-    const distance = calculateHaversineDistance(cfg.storeLat, cfg.storeLng, customerLat, customerLng);
-    currentDistanceKm = distance;
-    document.getElementById('distanceKm').value = distance;
-
-    const subtotal = cart.getTotal();
-    const lblDistance = document.getElementById('lblDistance');
-    const lblCost = document.getElementById('lblShippingCost');
-    const alertOutOfRange = document.getElementById('outOfRangeAlert');
-    const btnSubmit = document.getElementById('btnSubmit');
-
-    lblDistance.textContent = distance.toFixed(1) + ' km';
-
-    // Cek batas radius maksimal
-    if (cfg.maxDeliveryDistance > 0 && distance > cfg.maxDeliveryDistance) {
-        lblCost.textContent = 'Di Luar Jangkauan';
-        lblCost.className = 'text-sm font-extrabold text-red-600';
-        alertOutOfRange.classList.remove('hidden');
-        document.getElementById('outOfRangeMsg').innerHTML = `Jarak pengantaran (<strong>${distance.toFixed(1)} km</strong>) melebihi batas jangkauan kurir kami (maksimal <strong>${cfg.maxDeliveryDistance} km</strong>). Silakan pilih opsi <strong>Ambil di Toko</strong>.`;
-        currentShippingCost = 0;
-        document.getElementById('shippingCost').value = 0;
-        if (btnSubmit) {
-            btnSubmit.disabled = true;
-            btnSubmit.classList.add('opacity-50', 'cursor-not-allowed');
-        }
-        updateTotalsWithShipping();
-        return;
-    }
-
-    // Dalam jangkauan
-    alertOutOfRange.classList.add('hidden');
-    if (btnSubmit) {
-        btnSubmit.disabled = false;
-        btnSubmit.classList.remove('opacity-50', 'cursor-not-allowed');
-    }
-
-    // Cek promo gratis ongkir
-    if (cfg.freeShippingMinOrder > 0 && subtotal >= cfg.freeShippingMinOrder) {
-        currentShippingCost = 0;
-        document.getElementById('shippingCost').value = 0;
-        lblCost.textContent = 'Gratis (Promo)';
-        lblCost.className = 'text-sm font-extrabold text-emerald-600';
-    } else {
-        // Hitung bertingkat (dasar + per km)
-        let cost = cfg.baseShippingCost;
-        if (distance > cfg.baseDistanceKm) {
-            const extraKm = distance - cfg.baseDistanceKm;
-            cost += Math.round(extraKm * cfg.perKmCost);
-        }
-        currentShippingCost = cost;
-        document.getElementById('shippingCost').value = cost;
-        lblCost.textContent = cart.formatPrice(cost);
-        lblCost.className = 'text-sm font-extrabold text-blue-600';
-    }
-
-    updateTotalsWithShipping();
-}
-
-function locateCustomerGPS() {
-    if (!navigator.geolocation) {
-        alert('Browser Anda tidak mendukung geolokasi GPS.');
-        return;
-    }
-
-    const btn = event?.currentTarget;
-    const oldHtml = btn ? btn.innerHTML : '';
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Mencari...';
-    }
-
-    navigator.geolocation.getCurrentPosition(
-        (pos) => {
-            const lat = pos.coords.latitude;
-            const lng = pos.coords.longitude;
-            if (!customerMap) initCustomerDeliveryMap();
-            updateCustomerMarker(lat, lng);
-            if (customerMap) {
-                customerMap.setView([lat, lng], 15);
-            }
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = oldHtml;
-            }
-        },
-        (err) => {
-            alert('Tidak dapat mendeteksi lokasi GPS Anda (' + err.message + '). Silakan geser pin di peta secara manual.');
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = oldHtml;
-            }
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
-    );
-}
-
-async function searchCustomerMapLocation() {
-    const queryInput = document.getElementById('searchCustomerLocation');
-    const query = queryInput ? queryInput.value.trim() : '';
-    const msgEl = document.getElementById('customerSearchMsg');
-    const btn = document.getElementById('btnSearchCustomerMap');
-
-    if (!query) {
-        alert('Silakan ketik nama kelurahan, jalan, atau patokan rumah Anda.');
-        return;
-    }
-
-    if (btn) btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
-    if (msgEl) {
-        msgEl.className = 'text-xs py-1.5 px-3 rounded-lg bg-blue-50 text-blue-700 block';
-        msgEl.textContent = 'Mencari lokasi "' + query + '"...';
-    }
-
-    try {
-        if (!customerMap) initCustomerDeliveryMap();
-        const resp = await fetch('https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent(query + ', Bandar Lampung'));
-        const data = await resp.json();
-
-        let target = null;
-        if (data && data.length > 0) {
-            target = data[0];
-        } else {
-            const globalResp = await fetch('https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent(query + ', Lampung'));
-            const globalData = await globalResp.json();
-            if (globalData && globalData.length > 0) {
-                target = globalData[0];
-            }
-        }
-
-        if (target) {
-            const lat = parseFloat(target.lat);
-            const lon = parseFloat(target.lon);
-            updateCustomerMarker(lat, lon);
-            if (customerMap) {
-                customerMap.setView([lat, lon], 15);
-            }
-            if (msgEl) {
-                msgEl.className = 'text-xs py-1.5 px-3 rounded-lg bg-green-50 text-green-700 block';
-                msgEl.innerHTML = '<i class="fas fa-check-circle mr-1"></i> Titik dipindahkan ke: <strong>' + (target.display_name.split(',').slice(0, 3).join(',')) + '</strong>';
-            }
-        } else {
-            if (msgEl) {
-                msgEl.className = 'text-xs py-1.5 px-3 rounded-lg bg-red-50 text-red-700 block';
-                msgEl.textContent = 'Lokasi tidak ditemukan. Coba ketik nama jalan utama atau daerah yang lebih umum.';
-            }
-        }
-    } catch (err) {
-        if (msgEl) {
-            msgEl.className = 'text-xs py-1.5 px-3 rounded-lg bg-red-50 text-red-700 block';
-            msgEl.textContent = 'Gagal melakukan pencarian lokasi: ' + err.message;
-        }
-    } finally {
-        if (btn) btn.innerHTML = 'Cari';
-    }
-}
-
-function updateTotalsWithShipping() {
+function updateTotals() {
     const subtotal = cart.getTotal();
     const subtotalEl = document.getElementById('miniSubtotal');
-    const shipLabelEl = document.getElementById('miniShippingLabel');
-    const shipCostEl = document.getElementById('miniShippingCost');
     const miniTotalEl = document.getElementById('miniTotal');
-
     if (subtotalEl) subtotalEl.textContent = cart.formatPrice(subtotal);
+    if (miniTotalEl) miniTotalEl.textContent = cart.formatPrice(subtotal);
+}
 
-    if (selectedDelivery === 'pickup') {
-        if (shipLabelEl) shipLabelEl.textContent = 'Pengiriman (Ambil di Toko)';
-        if (shipCostEl) {
-            shipCostEl.textContent = 'Gratis (Rp 0)';
-            shipCostEl.className = 'font-semibold text-emerald-600';
+function isDateClosed(dateStr) {
+    if (!dateStr) return false;
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return false;
+    const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const day = dt.getDay(); // 0 = Sun, 6 = Sat
+    const isWeekend = (day === 0 || day === 6);
+    return (isWeekend && window.OUTLET_CONFIG.weekendClosed) || (!isWeekend && window.OUTLET_CONFIG.weekdayClosed);
+}
+
+function formatPickupSchedule(dateStr, timeStr) {
+    if (!dateStr || !timeStr) return '-';
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return `${dateStr} ${timeStr}`;
+    const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const formattedDate = dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+    return `${formattedDate}, ${timeStr} WIB`;
+}
+
+function updatePickupPreview() {
+    const dateVal = document.getElementById('pickupDate')?.value || '';
+    const timeVal = document.getElementById('pickupTime')?.value || '';
+    const previewEl = document.getElementById('miniPickupSchedule');
+    const alertEl = document.getElementById('closedDayAlert');
+
+    if (previewEl) {
+        previewEl.textContent = formatPickupSchedule(dateVal, timeVal);
+    }
+    if (alertEl) {
+        if (isDateClosed(dateVal)) {
+            alertEl.classList.remove('hidden');
+        } else {
+            alertEl.classList.add('hidden');
         }
-        if (miniTotalEl) miniTotalEl.textContent = cart.formatPrice(subtotal);
-    } else {
-        if (shipLabelEl) shipLabelEl.textContent = `Pengiriman (${currentDistanceKm.toFixed(1)} km)`;
-        if (shipCostEl) {
-            if (currentShippingCost === 0 && window.DELIVERY_CONFIG.freeShippingMinOrder > 0 && subtotal >= window.DELIVERY_CONFIG.freeShippingMinOrder) {
-                shipCostEl.textContent = 'Gratis (Promo)';
-                shipCostEl.className = 'font-semibold text-emerald-600';
-            } else {
-                shipCostEl.textContent = cart.formatPrice(currentShippingCost);
-                shipCostEl.className = 'font-semibold text-blue-600';
-            }
-        }
-        if (miniTotalEl) miniTotalEl.textContent = cart.formatPrice(subtotal + currentShippingCost);
     }
 }
 
@@ -916,12 +564,14 @@ function selectPayment(method, el) {
     document.querySelectorAll('.payment-option').forEach(opt => opt.classList.remove('selected'));
     el.classList.add('selected');
 
-    // Toggle QRIS QR code section
     const qrisSection = document.getElementById('qrisSection');
+    const tunaiSection = document.getElementById('tunaiSection');
     if (method === 'qris') {
         qrisSection.classList.remove('hidden');
+        tunaiSection.classList.add('hidden');
     } else {
         qrisSection.classList.add('hidden');
+        tunaiSection.classList.remove('hidden');
     }
 }
 
@@ -930,7 +580,6 @@ function goToStep2() {
     document.getElementById('sectionSummary').classList.add('hidden');
     document.getElementById('sectionForm').classList.remove('hidden');
 
-    // Update step indicators
     document.getElementById('step1').classList.remove('active');
     document.getElementById('step1').classList.add('completed');
     document.getElementById('step1').querySelector('.step-number').innerHTML = '<i class="fas fa-check text-sm"></i>';
@@ -938,15 +587,8 @@ function goToStep2() {
     document.getElementById('step2').classList.add('active');
     document.getElementById('step2').querySelector('span:last-child').classList.replace('text-gray-400', 'text-gray-600');
 
-    updateTotalsWithShipping();
-
-    // Pastikan peta ter-refresh ukurannya saat tab dibuka
-    if (selectedDelivery === 'delivery') {
-        setTimeout(() => {
-            if (customerMap) customerMap.invalidateSize();
-        }, 150);
-    }
-
+    updateTotals();
+    updatePickupPreview();
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -954,7 +596,6 @@ function goToStep1() {
     document.getElementById('sectionForm').classList.add('hidden');
     document.getElementById('sectionSummary').classList.remove('hidden');
 
-    // Reset step indicators
     document.getElementById('step1').classList.add('active');
     document.getElementById('step1').classList.remove('completed');
     document.getElementById('step1').querySelector('.step-number').textContent = '1';
@@ -964,12 +605,18 @@ function goToStep1() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function goToStep3(orderCode) {
+function goToStep3(orderCode, pickupDate, pickupTime, paymentMethod) {
     document.getElementById('sectionForm').classList.add('hidden');
     document.getElementById('sectionSuccess').classList.remove('hidden');
     document.getElementById('successOrderCode').textContent = orderCode;
+    document.getElementById('successPickupSchedule').textContent = formatPickupSchedule(pickupDate, pickupTime);
+    document.getElementById('successPaymentLabel').textContent = paymentMethod === 'qris' ? 'QRIS' : 'Tunai (Bayar di Kasir Outlet)';
 
-    // Update step indicators
+    const trackBtn = document.getElementById('btnTrackOrder');
+    if (trackBtn) {
+        trackBtn.href = 'tracking.php?detail=' + encodeURIComponent(orderCode);
+    }
+
     document.getElementById('step2').classList.remove('active');
     document.getElementById('step2').classList.add('completed');
     document.getElementById('step2').querySelector('.step-number').innerHTML = '<i class="fas fa-check text-sm"></i>';
@@ -982,41 +629,27 @@ function goToStep3(orderCode) {
 function submitCheckout() {
     const name = document.getElementById('customerName').value.trim();
     const phone = document.getElementById('customerPhone').value.trim();
-    let address = document.getElementById('customerAddress').value.trim();
+    const pickupDate = document.getElementById('pickupDate').value;
+    const pickupTime = document.getElementById('pickupTime').value;
     const notes = document.getElementById('orderNotes').value.trim();
     const payment = document.getElementById('paymentMethod').value;
-    const delivery = selectedDelivery;
 
-    // Reset errors
     document.querySelectorAll('.input-field').forEach(f => f.classList.remove('error'));
 
-    // Validate fields
     let hasError = false;
     if (!name) { document.getElementById('customerName').classList.add('error'); hasError = true; }
     if (!phone) { document.getElementById('customerPhone').classList.add('error'); hasError = true; }
-
-    if (delivery === 'delivery') {
-        if (!address) {
-            document.getElementById('customerAddress').classList.add('error');
-            hasError = true;
-        }
-        if (customerLat === null || customerLng === null) {
-            alert('Mohon tentukan titik lokasi pengantaran Anda pada peta terlebih dahulu.');
-            return;
-        }
-        if (window.DELIVERY_CONFIG.maxDeliveryDistance > 0 && currentDistanceKm > window.DELIVERY_CONFIG.maxDeliveryDistance) {
-            alert(`Jarak pengantaran (${currentDistanceKm.toFixed(1)} km) melebihi batas maksimal kami (${window.DELIVERY_CONFIG.maxDeliveryDistance} km). Silakan pilih opsi Ambil di Toko.`);
-            return;
-        }
-    } else {
-        // Pickup: jika alamat kosong, isi otomatis keterangan ambil di toko
-        if (!address) {
-            address = 'Ambil Sendiri di Toko (' + window.DELIVERY_CONFIG.storeAddress + ')';
-        }
-    }
+    if (!pickupDate) { document.getElementById('pickupDate').classList.add('error'); hasError = true; }
+    if (!pickupTime) { document.getElementById('pickupTime').classList.add('error'); hasError = true; }
 
     if (hasError) {
-        alert('Mohon lengkapi data yang wajib diisi.');
+        alert('Mohon lengkapi data pemesan dan jadwal pengambilan terlebih dahulu.');
+        return;
+    }
+
+    if (isDateClosed(pickupDate)) {
+        document.getElementById('pickupDate').classList.add('error');
+        alert('Outlet tutup pada tanggal yang Anda pilih. Silakan pilih tanggal pengambilan lain.');
         return;
     }
 
@@ -1033,14 +666,10 @@ function submitCheckout() {
     const data = {
         customer_name: name,
         customer_phone: phone,
-        customer_address: address,
+        pickup_date: pickupDate,
+        pickup_time: pickupTime,
         notes: notes,
         payment_method: payment,
-        delivery_type: delivery,
-        distance_km: currentDistanceKm,
-        shipping_cost: currentShippingCost,
-        customer_lat: customerLat,
-        customer_lng: customerLng,
         items: cartItems.map(item => ({
             id: item.id,
             nama: item.nama,
@@ -1059,7 +688,7 @@ function submitCheckout() {
         if (result.success) {
             cart.clearCart();
             if (typeof updateCartBadges === 'function') updateCartBadges();
-            goToStep3(result.order_code);
+            goToStep3(result.order_code, result.pickup_date, result.pickup_time, result.payment_method);
         } else {
             if (result.require_login) {
                 alert(result.message);
@@ -1078,8 +707,11 @@ function submitCheckout() {
     });
 }
 
-// Init
-document.addEventListener('DOMContentLoaded', renderCheckoutSummary);
+document.addEventListener('DOMContentLoaded', function() {
+    renderCheckoutSummary();
+    document.getElementById('pickupDate')?.addEventListener('change', updatePickupPreview);
+    document.getElementById('pickupTime')?.addEventListener('change', updatePickupPreview);
+});
 </script>
 
 <?php include 'footer.php'; ?>
