@@ -7,6 +7,7 @@ $storeLat = (float)getSetting($conn, 'store_lat', '-5.425217');
 $storeLng = (float)getSetting($conn, 'store_lng', '105.277040');
 $storeAddress = getSetting($conn, 'address', 'Outlet IDEW BAKERY');
 $storeMapsUrl = 'https://www.google.com/maps/search/?api=1&query=' . urlencode($storeLat . ',' . $storeLng);
+$storeWhatsApp = getStoreWhatsApp($db);
 
 // Redirect ke login jika belum login
 if (!isCustomerLoggedIn()) {
@@ -175,11 +176,39 @@ $paymentLabels = [
                 <?php endif; ?>
                 <?php endforeach; ?>
             </div>
-            <?php if ($currentStatus === 'pending'): ?>
-            <div class="mt-6 bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 flex items-start gap-3">
-                <i class="fas fa-clock text-amber-600 mt-0.5 text-sm flex-shrink-0"></i>
-                <span>Pesanan Anda telah diterima dan sedang <strong>menunggu konfirmasi admin</strong>.</span>
+            <?php if ($currentStatus === 'pending'):
+                $isLockedByProof = in_array($detailOrder['payment_method'], ['qris', 'transfer'], true) && !empty($detailOrder['payment_proof']);
+            ?>
+            <div class="mt-6 bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="text-xs text-amber-900 flex items-start gap-3">
+                    <i class="fas fa-clock text-amber-600 mt-0.5 text-sm flex-shrink-0"></i>
+                    <span>Pesanan Anda telah diterima dan sedang <strong>menunggu konfirmasi admin</strong>.</span>
+                </div>
+                <?php if (!$isLockedByProof): ?>
+                <button type="button"
+                    onclick="openCancelModal('<?php echo htmlspecialchars($detailOrder['order_code'], ENT_QUOTES); ?>')"
+                    class="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white hover:bg-red-50 text-red-600 border border-red-200 hover:border-red-300 rounded-xl text-xs font-bold whitespace-nowrap shadow-sm transition-all">
+                    <i class="fas fa-times-circle"></i> Batalkan Pesanan
+                </button>
+                <?php endif; ?>
             </div>
+            <?php if ($isLockedByProof):
+                $cancelWaMsg = "Halo Admin IDEW BAKERY, saya ingin mengajukan pembatalan untuk pesanan {$detailOrder['order_code']} (bukti pembayaran sudah terunggah). Mohon bantuannya, terima kasih.";
+                $cancelWaUrl = !empty($storeWhatsApp) ? ('https://wa.me/' . $storeWhatsApp . '?text=' . rawurlencode($cancelWaMsg)) : '';
+            ?>
+            <div class="mt-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="text-xs text-slate-600 flex items-start gap-2.5">
+                    <i class="fas fa-lock text-slate-400 mt-0.5 flex-shrink-0"></i>
+                    <span>Pembatalan mandiri dikunci karena <strong>bukti pembayaran sudah diunggah</strong>. Hubungi Admin jika ingin membatalkan pesanan &amp; konfirmasi pengembalian dana.</span>
+                </div>
+                <?php if ($cancelWaUrl): ?>
+                <a href="<?php echo htmlspecialchars($cancelWaUrl); ?>" target="_blank" rel="noopener noreferrer"
+                   class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold whitespace-nowrap shadow-sm transition-all">
+                    <i class="fab fa-whatsapp text-sm"></i> Hubungi Admin
+                </a>
+                <?php endif; ?>
+            </div>
+            <?php endif; ?>
             <?php elseif ($currentStatus === 'diproses'): ?>
             <div class="mt-6 bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-blue-900 flex items-start gap-3">
                 <i class="fas fa-cog text-blue-600 mt-0.5 text-sm flex-shrink-0"></i>
@@ -525,12 +554,22 @@ $paymentLabels = [
                                 </p>
                             </div>
                         </div>
-                        <div class="flex items-center gap-3 sm:gap-4">
+                        <div class="flex flex-wrap items-center gap-3 sm:gap-4">
                             <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold
                                 bg-<?php echo $cfg['color']; ?>-50 text-<?php echo $cfg['color']; ?>-700 border border-<?php echo $cfg['color']; ?>-200">
                                 <i class="fas fa-<?php echo $cfg['icon']; ?>"></i> <?php echo $cfg['label']; ?>
                             </span>
                             <span class="font-extrabold text-gray-900 whitespace-nowrap">Rp <?php echo number_format($order['total_amount'], 0, ',', '.'); ?></span>
+                            <?php
+                            $canSelfCancelList = ($order['status'] === 'pending') && !(in_array($order['payment_method'], ['qris', 'transfer'], true) && !empty($order['payment_proof']));
+                            if ($canSelfCancelList):
+                            ?>
+                            <button type="button"
+                                onclick="openCancelModal('<?php echo htmlspecialchars($order['order_code'], ENT_QUOTES); ?>')"
+                                class="inline-flex items-center gap-1 text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-1 rounded-lg font-semibold text-xs transition-colors whitespace-nowrap">
+                                <i class="fas fa-times-circle text-[11px]"></i> Batalkan
+                            </button>
+                            <?php endif; ?>
                             <a href="tracking.php?detail=<?php echo urlencode($order['order_code']); ?>"
                                 class="inline-flex items-center gap-1.5 text-blue-600 hover:text-blue-800 font-semibold text-sm transition-colors whitespace-nowrap">
                                 Detail <i class="fas fa-chevron-right text-[10px]"></i>
@@ -616,7 +655,97 @@ $paymentLabels = [
 <?php endif; ?>
 </div>
 
+<!-- Modal Konfirmasi Pembatalan Pesanan -->
+<div id="cancelOrderModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)closeCancelModal()">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-gray-100">
+        <div class="p-6">
+            <div class="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mb-4">
+                <i class="fas fa-exclamation-triangle text-lg"></i>
+            </div>
+            <h3 class="text-lg font-extrabold text-gray-900 mb-1">Batalkan Pesanan Ini?</h3>
+            <p class="text-xs text-gray-500 leading-relaxed mb-4">
+                Anda akan membatalkan pesanan <strong id="cancelModalOrderCode" class="text-gray-800"></strong>. Stok kue akan dikembalikan dan pesanan yang sudah dibatalkan tidak dapat diaktifkan kembali.
+            </p>
+            <div>
+                <label for="cancelReasonInput" class="block text-xs font-semibold text-gray-700 mb-1.5">Alasan Pembatalan <span class="text-gray-400 font-normal">(opsional)</span></label>
+                <input type="text" id="cancelReasonInput" maxlength="200"
+                    placeholder="Contoh: Salah pilih menu / ingin ubah jadwal ambil"
+                    class="w-full px-3.5 py-2.5 text-xs border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:outline-none focus:border-red-400 focus:ring-2 focus:ring-red-500/15 transition-all">
+            </div>
+        </div>
+        <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2.5">
+            <button type="button" onclick="closeCancelModal()" id="btnCancelModalClose"
+                class="px-4 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 text-xs font-semibold transition-colors">
+                Kembali
+            </button>
+            <button type="button" onclick="confirmCancelOrder()" id="btnConfirmCancelOrder"
+                class="px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs font-bold shadow-sm transition-all inline-flex items-center gap-1.5">
+                <i class="fas fa-times-circle"></i> Ya, Batalkan Pesanan
+            </button>
+        </div>
+    </div>
+</div>
+
 <script>
+let pendingCancelOrderCode = '';
+
+function openCancelModal(orderCode) {
+    pendingCancelOrderCode = orderCode;
+    document.getElementById('cancelModalOrderCode').textContent = orderCode;
+    document.getElementById('cancelReasonInput').value = '';
+    document.getElementById('cancelOrderModal').classList.remove('hidden');
+}
+
+function closeCancelModal() {
+    document.getElementById('cancelOrderModal').classList.add('hidden');
+    pendingCancelOrderCode = '';
+}
+
+function confirmCancelOrder() {
+    if (!pendingCancelOrderCode) return;
+
+    const btn = document.getElementById('btnConfirmCancelOrder');
+    const closeBtn = document.getElementById('btnCancelModalClose');
+    const reason = document.getElementById('cancelReasonInput').value.trim();
+    const originalHtml = btn.innerHTML;
+
+    btn.disabled = true;
+    closeBtn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Membatalkan...';
+
+    fetch('batalkan_pesanan.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            order_code: pendingCancelOrderCode,
+            reason: reason
+        })
+    })
+    .then(res => res.json())
+    .then(result => {
+        if (result.success) {
+            window.location.reload();
+        } else {
+            alert(result.message || 'Gagal membatalkan pesanan.');
+            btn.disabled = false;
+            closeBtn.disabled = false;
+            btn.innerHTML = originalHtml;
+            closeCancelModal();
+        }
+    })
+    .catch(() => {
+        alert('Terjadi kesalahan jaringan. Silakan coba lagi.');
+        btn.disabled = false;
+        closeBtn.disabled = false;
+        btn.innerHTML = originalHtml;
+    });
+}
+
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+        closeCancelModal();
+    }
+});
 function filterOrders(tab) {
     document.getElementById('section-aktif').classList.add('hidden');
     document.getElementById('section-selesai').classList.add('hidden');
