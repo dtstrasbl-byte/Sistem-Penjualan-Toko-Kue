@@ -1,4 +1,5 @@
 <?php
+require_once 'auth_check.php';
 require_once 'config.php';
 
 function handleErrors($error) {
@@ -14,6 +15,10 @@ function handleSuccess($message) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!verifyAdminCsrf($_POST['csrf_token'] ?? '')) {
+        handleErrors("Sesi keamanan tidak valid. Silakan muat ulang halaman.");
+    }
+
     // Add new category
     if (isset($_POST['category_name'])) {
         $category_name = trim($_POST['category_name']);
@@ -71,30 +76,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db->rollBack();
             handleErrors("Gagal memperbarui kategori: " . $e->getMessage());
         }
-    }
-}
-
-// Handle deletion
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['action']) && $_GET['action'] === 'delete') {
-    $category = trim($_GET['category']);
-    
-    try {
-        $db->beginTransaction();
-        
-        // Delete category
-        $stmt = $db->prepare("DELETE FROM kategori WHERE nama = ?");
-        $stmt->execute([$category]);
-        
-        // Update products to 'Uncategorized'
-        $stmt = $db->prepare("UPDATE kue SET kategori = 'Uncategorized' WHERE kategori = ?");
-        $stmt->execute([$category]);
-        
-        $db->commit();
-        handleSuccess("Kategori berhasil dihapus");
-        
-    } catch(PDOException $e) {
-        $db->rollBack();
-        handleErrors("Gagal menghapus kategori: " . $e->getMessage());
     }
 }
 

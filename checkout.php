@@ -30,18 +30,24 @@ $defaultOpen = ($defaultDow >= 6) ? $weekendOpen : $weekdayOpen;
 $defaultClose = ($defaultDow >= 6) ? $weekendClose : $weekdayClose;
 $defaultTime = $defaultOpen;
 if ($defaultDate === $todayDate) {
+    $nowHi = date('H:i');
     $twoHoursLater = date('H:i', strtotime('+2 hours'));
-    if ($twoHoursLater > $defaultOpen && $twoHoursLater <= $defaultClose) {
-        $defaultTime = $twoHoursLater;
-    } elseif ($twoHoursLater > $defaultClose && !($weekdayClosed && $weekendClosed)) {
-        // Jika sudah lewat jam tutup hari ini, geser ke besok jika besok buka
-        $tomorrow = date('Y-m-d', strtotime('+1 day'));
-        $tDow = (int)date('N', strtotime($tomorrow));
-        $tIsWknd = ($tDow >= 6);
-        if (($tIsWknd && !$weekendClosed) || (!$tIsWknd && !$weekdayClosed)) {
-            $defaultDate = $tomorrow;
-            $defaultTime = $tIsWknd ? $weekendOpen : $weekdayOpen;
+    // Jika hari ini sudah lewat jam tutup atau +2 jam melewati jam tutup, cari hari buka berikutnya
+    if ($nowHi > $defaultClose || ($twoHoursLater > $defaultClose && strtotime('+2 hours') < strtotime('tomorrow'))) {
+        for ($i = 1; $i <= 7; $i++) {
+            $nextCandidate = date('Y-m-d', strtotime("+$i days"));
+            $nDow = (int)date('N', strtotime($nextCandidate));
+            $nIsWknd = ($nDow >= 6);
+            if (($nIsWknd && !$weekendClosed) || (!$nIsWknd && !$weekdayClosed)) {
+                $defaultDate = $nextCandidate;
+                $defaultTime = $nIsWknd ? $weekendOpen : $weekdayOpen;
+                break;
+            }
         }
+    } elseif ($twoHoursLater >= $defaultOpen && $twoHoursLater <= $defaultClose) {
+        $defaultTime = $twoHoursLater;
+    } elseif ($nowHi > $defaultOpen && $nowHi <= $defaultClose) {
+        $defaultTime = $nowHi;
     }
 }
 
@@ -299,6 +305,10 @@ if (!$isLoggedIn):
                                     <i class="fas fa-exclamation-circle flex-shrink-0"></i>
                                     <span>Outlet tutup pada hari yang Anda pilih. Silakan pilih tanggal pengambilan lain.</span>
                                 </div>
+                                <div id="invalidHoursAlert" class="hidden mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center gap-2">
+                                    <i class="fas fa-clock flex-shrink-0 text-amber-600"></i>
+                                    <span id="invalidHoursAlertText">Jam pengambilan berada di luar jam operasional outlet.</span>
+                                </div>
                                 <p class="text-[11px] text-gray-400 mt-1.5">Jadwal ini membantu tim dapur menyiapkan pesanan Anda tepat waktu sebelum Anda tiba.</p>
                             </div>
 
@@ -493,7 +503,12 @@ if (!$isLoggedIn):
 <script>
 window.OUTLET_CONFIG = {
     weekdayClosed: <?php echo $weekdayClosed ? 'true' : 'false'; ?>,
-    weekendClosed: <?php echo $weekendClosed ? 'true' : 'false'; ?>
+    weekendClosed: <?php echo $weekendClosed ? 'true' : 'false'; ?>,
+    weekdayOpen: <?php echo json_encode(substr(trim($weekdayOpen), 0, 5)); ?>,
+    weekdayClose: <?php echo json_encode(substr(trim($weekdayClose), 0, 5)); ?>,
+    weekendOpen: <?php echo json_encode(substr(trim($weekendOpen), 0, 5)); ?>,
+    weekendClose: <?php echo json_encode(substr(trim($weekendClose), 0, 5)); ?>,
+    todayDate: <?php echo json_encode($todayDate); ?>
 };
 
 let selectedPayment = 'qris';
@@ -643,20 +658,72 @@ function formatPickupSchedule(dateStr, timeStr) {
     return `${formattedDate}, ${timeStr} WIB`;
 }
 
+function getHoursForDate(dateStr) {
+    if (!dateStr) return null;
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return null;
+    const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const day = dt.getDay(); // 0 = Sun, 6 = Sat
+    const isWeekend = (day === 0 || day === 6);
+    return {
+        isWeekend: isWeekend,
+        open: isWeekend ? window.OUTLET_CONFIG.weekendOpen : window.OUTLET_CONFIG.weekdayOpen,
+        close: isWeekend ? window.OUTLET_CONFIG.weekendClose : window.OUTLET_CONFIG.weekdayClose,
+        dayLabel: isWeekend ? 'Sabtu - Minggu' : 'Senin - Jumat'
+    };
+}
+
+function getPickupTimeError(dateStr, timeStr) {
+    if (!dateStr || !timeStr || isDateClosed(dateStr)) return '';
+    const hrs = getHoursForDate(dateStr);
+    if (!hrs || !hrs.open || !hrs.close) return '';
+
+    if (hrs.open <= hrs.close && (timeStr < hrs.open || timeStr > hrs.close)) {
+        return `Jam pengambilan di luar jam buka outlet (${hrs.dayLabel}: ${hrs.open} - ${hrs.close} WIB).`;
+    }
+
+    if (dateStr === window.OUTLET_CONFIG.todayDate) {
+        const now = new Date();
+        const nowHi = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        if (timeStr < nowHi) {
+            return `Jam pengambilan hari ini (${timeStr} WIB) sudah lewat. Pilih jam setelah ${nowHi} WIB atau pilih tanggal besok.`;
+        }
+    }
+    return '';
+}
+
 function updatePickupPreview() {
-    const dateVal = document.getElementById('pickupDate')?.value || '';
-    const timeVal = document.getElementById('pickupTime')?.value || '';
+    const dateEl = document.getElementById('pickupDate');
+    const timeEl = document.getElementById('pickupTime');
+    const dateVal = dateEl?.value || '';
+    const timeVal = timeEl?.value || '';
     const previewEl = document.getElementById('miniPickupSchedule');
     const alertEl = document.getElementById('closedDayAlert');
+    const hoursAlertEl = document.getElementById('invalidHoursAlert');
+    const hoursAlertTextEl = document.getElementById('invalidHoursAlertText');
+
+    const hrs = getHoursForDate(dateVal);
+    if (timeEl && hrs && hrs.open && hrs.close) {
+        timeEl.min = hrs.open;
+        timeEl.max = hrs.close;
+    }
 
     if (previewEl) {
         previewEl.textContent = formatPickupSchedule(dateVal, timeVal);
     }
+
+    const closed = isDateClosed(dateVal);
     if (alertEl) {
-        if (isDateClosed(dateVal)) {
-            alertEl.classList.remove('hidden');
+        alertEl.classList.toggle('hidden', !closed);
+    }
+
+    const timeErr = closed ? '' : getPickupTimeError(dateVal, timeVal);
+    if (hoursAlertEl && hoursAlertTextEl) {
+        if (timeErr) {
+            hoursAlertTextEl.textContent = timeErr;
+            hoursAlertEl.classList.remove('hidden');
         } else {
-            alertEl.classList.add('hidden');
+            hoursAlertEl.classList.add('hidden');
         }
     }
 }
@@ -765,6 +832,14 @@ function submitCheckout() {
     if (isDateClosed(pickupDate)) {
         document.getElementById('pickupDate').classList.add('error');
         alert('Outlet tutup pada tanggal yang Anda pilih. Silakan pilih tanggal pengambilan lain.');
+        return;
+    }
+
+    const pickupTimeErr = getPickupTimeError(pickupDate, pickupTime);
+    if (pickupTimeErr) {
+        document.getElementById('pickupTime').classList.add('error');
+        updatePickupPreview();
+        alert(pickupTimeErr);
         return;
     }
 

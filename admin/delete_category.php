@@ -1,15 +1,21 @@
 <?php
+require_once 'auth_check.php';
 require_once 'config.php';
-session_start();
 
-// Validate request
-if (!isset($_GET['name'])) {
+// Hanya izinkan metode POST + validasi CSRF
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !verifyAdminCsrf($_POST['csrf_token'] ?? '')) {
+    $_SESSION['error'] = "Permintaan tidak valid atau sesi keamanan kedaluwarsa";
+    header("Location: kategori.php");
+    exit;
+}
+
+if (!isset($_POST['name'])) {
     $_SESSION['error'] = "Nama kategori tidak ditemukan";
     header("Location: kategori.php");
     exit;
 }
 
-$category_name = trim($_GET['name']);
+$category_name = trim($_POST['name']);
 
 // Validate category name
 if (empty($category_name)) {

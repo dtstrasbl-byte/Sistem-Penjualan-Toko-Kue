@@ -303,14 +303,14 @@ try {
     $db->exec("CREATE TABLE IF NOT EXISTS order_items (
         id INT AUTO_INCREMENT PRIMARY KEY,
         order_id INT NOT NULL,
-        kue_id INT NOT NULL,
+        kue_id INT DEFAULT NULL,
         product_name VARCHAR(100) NOT NULL,
         quantity INT NOT NULL DEFAULT 1,
         unit_price DECIMAL(10,2) NOT NULL,
         subtotal DECIMAL(12,2) NOT NULL,
         notes TEXT DEFAULT NULL,
         FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-        FOREIGN KEY (kue_id) REFERENCES kue(id) ON DELETE CASCADE
+        FOREIGN KEY (kue_id) REFERENCES kue(id) ON DELETE SET NULL
     )");
 
     $existingItemCols = $db->query("SHOW COLUMNS FROM order_items")->fetchAll(PDO::FETCH_COLUMN);
@@ -320,6 +320,28 @@ try {
         } catch(PDOException $e) {
             // Ignore if already exists
         }
+    }
+
+    // Migrasi relasi order_items.kue_id dari ON DELETE CASCADE ke ON DELETE SET NULL agar riwayat pesanan lama tidak hilang saat produk dihapus
+    try {
+        $fkStmt = $db->query("
+            SELECT CONSTRAINT_NAME, DELETE_RULE
+            FROM information_schema.REFERENTIAL_CONSTRAINTS
+            WHERE CONSTRAINT_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'order_items'
+              AND REFERENCED_TABLE_NAME = 'kue'
+        ");
+        $kueFks = $fkStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($kueFks as $fkRow) {
+            if (strtoupper($fkRow['DELETE_RULE']) !== 'SET NULL') {
+                $fkName = str_replace('`', '', $fkRow['CONSTRAINT_NAME']);
+                $db->exec("ALTER TABLE order_items DROP FOREIGN KEY `$fkName`");
+                $db->exec("ALTER TABLE order_items MODIFY COLUMN kue_id INT(11) NULL DEFAULT NULL");
+                $db->exec("ALTER TABLE order_items ADD CONSTRAINT fk_order_items_kue FOREIGN KEY (kue_id) REFERENCES kue(id) ON DELETE SET NULL");
+            }
+        }
+    } catch(PDOException $e) {
+        // Ignore if schema does not allow constraint alteration
     }
 } catch(PDOException $e) {
     echo "Error creating order tables: " . $e->getMessage();

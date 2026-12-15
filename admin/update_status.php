@@ -38,7 +38,9 @@ try {
 
         $db->beginTransaction();
         foreach ($orderItems as $item) {
-            $db->prepare("UPDATE kue SET stok = stok + ? WHERE id = ?")->execute([$item['quantity'], $item['kue_id']]);
+            if (!empty($item['kue_id'])) {
+                $db->prepare("UPDATE kue SET stok = stok + ? WHERE id = ?")->execute([$item['quantity'], $item['kue_id']]);
+            }
         }
         $db->prepare("UPDATE orders SET status = ?, updated_at = NOW() WHERE id = ?")->execute([$newStatus, $orderId]);
         $db->commit();

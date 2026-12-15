@@ -42,18 +42,19 @@ switch ($period) {
         $dateCondition = "o.created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)";
 }
 
-$statusFilter = "AND o.status != 'dibatalkan'";
+$nonCancelledFilter = "AND o.status != 'dibatalkan'";
+$completedFilter = "AND o.status = 'selesai'";
 
 try {
     switch ($type) {
         case 'penjualan':
-            echo json_encode(getSalesData($db, $dateCondition, $statusFilter, $params, $period));
+            echo json_encode(getSalesData($db, $dateCondition, $nonCancelledFilter, $params, $period));
             break;
         case 'produk':
-            echo json_encode(getProductData($db, $dateCondition, $statusFilter, $params));
+            echo json_encode(getProductData($db, $dateCondition, $completedFilter, $params));
             break;
         case 'pendapatan':
-            echo json_encode(getRevenueData($db, $dateCondition, $statusFilter, $params, $period));
+            echo json_encode(getRevenueData($db, $dateCondition, $completedFilter, $params, $period));
             break;
         case 'dashboard_trend':
             echo json_encode(getDashboardTrend($db));
@@ -87,10 +88,10 @@ function getSalesData($db, $dateCondition, $statusFilter, $params, $period) {
         $labelFormat = 'Tanggal';
     }
 
-    // Chart data - daily sales
+    // Chart data - daily sales (pesanan aktif+selesai, pendapatan hanya dari pesanan 'selesai')
     $sql = "SELECT DATE_FORMAT(o.created_at, '$groupFormat') as label,
                    COUNT(*) as total_orders,
-                   COALESCE(SUM(o.total_amount), 0) as total_revenue
+                   COALESCE(SUM(CASE WHEN o.status = 'selesai' THEN o.total_amount ELSE 0 END), 0) as total_revenue
             FROM orders o
             WHERE $dateCondition $statusFilter
             GROUP BY label
@@ -99,10 +100,10 @@ function getSalesData($db, $dateCondition, $statusFilter, $params, $period) {
     $stmt->execute($params);
     $chartData = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // Summary stats
+    // Summary stats (pendapatan & rata-rata dihitung dari pesanan yang sudah selesai)
     $sql2 = "SELECT COUNT(*) as total_orders,
-                    COALESCE(SUM(o.total_amount), 0) as total_revenue,
-                    COALESCE(AVG(o.total_amount), 0) as avg_order
+                    COALESCE(SUM(CASE WHEN o.status = 'selesai' THEN o.total_amount ELSE 0 END), 0) as total_revenue,
+                    COALESCE(AVG(CASE WHEN o.status = 'selesai' THEN o.total_amount END), 0) as avg_order
              FROM orders o
              WHERE $dateCondition $statusFilter";
     $stmt2 = $db->prepare($sql2);
@@ -225,7 +226,7 @@ function getDashboardTrend($db) {
                    COUNT(*) as total_orders,
                    COALESCE(SUM(total_amount), 0) as total_revenue
             FROM orders
-            WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) AND status != 'dibatalkan'
+            WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) AND status = 'selesai'
             GROUP BY label, short_label
             ORDER BY label ASC";
     $data = $db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
@@ -258,7 +259,7 @@ function getDashboardTopProducts($db) {
     $sql = "SELECT oi.product_name, SUM(oi.quantity) as total_sold
             FROM order_items oi
             JOIN orders o ON o.id = oi.order_id
-            WHERE o.status != 'dibatalkan'
+            WHERE o.status = 'selesai'
             GROUP BY oi.product_name
             ORDER BY total_sold DESC
             LIMIT 5";

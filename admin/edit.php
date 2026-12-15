@@ -1,3 +1,22 @@
+<?php
+require_once 'auth_check.php';
+require_once 'config.php';
+
+if (isset($_GET['id'])) {
+    $id = sanitize($_GET['id']);
+    $stmt = $db->prepare("SELECT * FROM kue WHERE id = ?");
+    $stmt->execute([$id]);
+    $kue = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$kue) {
+        header("Location: index.php");
+        exit;
+    }
+} else {
+    header("Location: index.php");
+    exit;
+}
+?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -14,25 +33,6 @@
     </style>
 </head>
 <body class="bg-gray-50">
-    <?php
-    require_once 'config.php';
-    
-    if (isset($_GET['id'])) {
-        $id = sanitize($_GET['id']);
-        $stmt = $db->prepare("SELECT * FROM kue WHERE id = ?");
-        $stmt->execute([$id]);
-        $kue = $stmt->fetch(PDO::FETCH_ASSOC);
-        
-        if (!$kue) {
-            header("Location: index.php");
-            exit;
-        }
-    } else {
-        header("Location: index.php");
-        exit;
-    }
-    ?>
-
     <div class="min-h-screen flex">
         <?php include 'includes/sidebar.php'; ?>
 

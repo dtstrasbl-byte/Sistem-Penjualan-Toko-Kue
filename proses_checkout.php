@@ -74,13 +74,37 @@ if (!preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $pickupTime)) {
     exit;
 }
 
-// Check store closed schedule on selected date
+// Check store closed schedule & operating hours on selected date
 $dayOfWeek = (int)$parsedDate->format('N'); // 1 (Mon) - 7 (Sun)
 $isWeekend = ($dayOfWeek >= 6);
 $weekdayClosed = getSetting($conn, 'weekday_closed', '0') === '1';
 $weekendClosed = getSetting($conn, 'weekend_closed', '0') === '1';
 if (($isWeekend && $weekendClosed) || (!$isWeekend && $weekdayClosed)) {
     echo json_encode(['success' => false, 'message' => 'Maaf, outlet tutup pada hari yang Anda pilih. Silakan pilih tanggal pengambilan lain.']);
+    exit;
+}
+
+$rawOpen = $isWeekend ? getSetting($conn, 'weekend_open', '10:00') : getSetting($conn, 'weekday_open', '08:00');
+$rawClose = $isWeekend ? getSetting($conn, 'weekend_close', '15:00') : getSetting($conn, 'weekday_close', '17:00');
+$openTime = substr(trim($rawOpen), 0, 5);
+$closeTime = substr(trim($rawClose), 0, 5);
+
+if ($openTime !== '' && $closeTime !== '' && $openTime <= $closeTime) {
+    if ($pickupTime < $openTime || $pickupTime > $closeTime) {
+        $dayLabel = $isWeekend ? 'Sabtu - Minggu' : 'Senin - Jumat';
+        echo json_encode([
+            'success' => false,
+            'message' => "Maaf, jam pengambilan di luar jam operasional outlet ($dayLabel: $openTime - $closeTime WIB)."
+        ]);
+        exit;
+    }
+}
+
+if ($pickupDate === $today && $pickupTime < date('H:i')) {
+    echo json_encode([
+        'success' => false,
+        'message' => 'Jam pengambilan untuk hari ini tidak boleh di waktu yang sudah terlewat. Silakan pilih jam berikutnya atau tanggal besok.'
+    ]);
     exit;
 }
 

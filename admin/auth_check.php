@@ -7,9 +7,15 @@ if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== tru
     exit();
 }
 
-// Optional: Add CSRF protection
+// CSRF protection token & helper
 if (!isset($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+if (!function_exists('verifyAdminCsrf')) {
+    function verifyAdminCsrf($token) {
+        return isset($_SESSION['csrf_token']) && is_string($token) && hash_equals($_SESSION['csrf_token'], $token);
+    }
 }
 
 ?>

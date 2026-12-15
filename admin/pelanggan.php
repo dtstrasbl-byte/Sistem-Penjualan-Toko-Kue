@@ -24,14 +24,16 @@ $stmtCount->execute($params);
 $total_items = $stmtCount->fetchColumn();
 $total_pages = ceil($total_items / $items_per_page);
 
-// Get data with order count
+// Get data with order count & completed spending
 $query = "
-    SELECT c.*, COUNT(o.id) as total_orders, COALESCE(SUM(o.total_amount), 0) as total_spent 
-    FROM customers c 
+    SELECT c.*,
+           COUNT(o.id) as total_orders,
+           COALESCE(SUM(CASE WHEN o.status = 'selesai' THEN o.total_amount ELSE 0 END), 0) as total_spent
+    FROM customers c
     LEFT JOIN orders o ON c.id = o.customer_id AND o.status != 'dibatalkan'
-    $whereClause 
-    GROUP BY c.id 
-    ORDER BY c.created_at DESC 
+    $whereClause
+    GROUP BY c.id
+    ORDER BY c.created_at DESC
     LIMIT $items_per_page OFFSET $offset
 ";
 $stmt = $db->prepare($query);

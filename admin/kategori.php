@@ -125,6 +125,7 @@ function showAlert()
     <div id="addCategoryModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
     <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
             <form action="process_category.php" method="POST">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? ''); ?>">
                 <div class="mb-4">
                     <h3 class="text-xl font-bold mb-4">Tambah Kategori Baru</h3>
                     <button type="button" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600"
@@ -164,6 +165,7 @@ function showAlert()
     <div id="editCategoryModal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
     <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
             <form action="process_category.php" method="POST">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? ''); ?>">
                 <div class="mb-4">
                     <h3 class="text-xl font-bold mb-4">Edit Kategori</h3>
                     <button type="button" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600"
@@ -200,6 +202,11 @@ function showAlert()
         </div>
     </div>
 
+    <form id="deleteCategoryForm" action="delete_category.php" method="POST" class="hidden">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? ''); ?>">
+        <input type="hidden" name="name" id="deleteCategoryNameInput">
+    </form>
+
 </body>
     <script>
     function editCategory(categoryName, categoryDescription) {
@@ -221,7 +228,8 @@ function showAlert()
             cancelButtonColor: '#6c757d',
         }).then((result) => {
             if (result.isConfirmed) {
-                window.location.href = `delete_category.php?name=${encodeURIComponent(categoryName)}`;
+                document.getElementById('deleteCategoryNameInput').value = categoryName;
+                document.getElementById('deleteCategoryForm').submit();
             }
         });
     }

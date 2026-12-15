@@ -7,12 +7,13 @@ $totalKue = $db->query("SELECT COUNT(*) FROM kue")->fetchColumn();
 $totalKategori = $db->query("SELECT COUNT(DISTINCT kategori) FROM kue")->fetchColumn();
 $avgHarga = $db->query("SELECT AVG(harga) FROM kue")->fetchColumn();
 
-// Order stats
+// Order stats (pendapatan hanya dihitung dari pesanan berstatus 'selesai')
 $totalPesanan = $db->query("SELECT COUNT(*) FROM orders")->fetchColumn();
+$pesananSelesai = $db->query("SELECT COUNT(*) FROM orders WHERE status = 'selesai'")->fetchColumn();
 $pesananHariIni = $db->query("SELECT COUNT(*) FROM orders WHERE DATE(created_at) = CURDATE()")->fetchColumn();
 $pesananPending = $db->query("SELECT COUNT(*) FROM orders WHERE status = 'pending'")->fetchColumn();
-$pendapatanTotal = $db->query("SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE status IN ('pending','diproses','siap_diambil','selesai')")->fetchColumn();
-$pendapatanHariIni = $db->query("SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE DATE(created_at) = CURDATE() AND status != 'dibatalkan'")->fetchColumn();
+$pendapatanTotal = $db->query("SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE status = 'selesai'")->fetchColumn();
+$pendapatanHariIni = $db->query("SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE DATE(created_at) = CURDATE() AND status = 'selesai'")->fetchColumn();
 
 // Recent orders
 $recentOrders = $db->query("SELECT * FROM orders ORDER BY created_at DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
@@ -107,7 +108,7 @@ $sCfg = [
                             <div>
                                 <p class="text-emerald-100 text-sm">Pendapatan Hari Ini</p>
                                 <h3 class="text-2xl font-bold">Rp <?php echo number_format($pendapatanHariIni, 0, ',', '.'); ?></h3>
-                                <p class="text-emerald-100 text-sm">dari pesanan</p>
+                                <p class="text-emerald-100 text-sm">dari pesanan selesai</p>
                             </div>
                             <i class="fa-solid fa-money-bill-trend-up text-4xl text-emerald-200"></i>
                         </div>
@@ -117,7 +118,7 @@ $sCfg = [
                             <div>
                                 <p class="text-blue-100 text-sm">Total Pendapatan</p>
                                 <h3 class="text-2xl font-bold">Rp <?php echo number_format($pendapatanTotal, 0, ',', '.'); ?></h3>
-                                <p class="text-blue-100 text-sm"><?php echo $totalPesanan; ?> pesanan</p>
+                                <p class="text-blue-100 text-sm"><?php echo $pesananSelesai; ?> pesanan selesai</p>
                             </div>
                             <i class="fa-solid fa-coins text-4xl text-blue-200"></i>
                         </div>
@@ -248,8 +249,13 @@ $sCfg = [
                                     <td class="px-6 py-4 text-sm text-gray-900">Rp <?php echo number_format($row['harga'], 0, ',', '.'); ?></td>
                                     <td class="px-6 py-4 text-sm"><?php echo $stokBadge; ?></td>
                                     <td class="px-6 py-4 text-sm font-medium space-x-2">
-                                        <a href="edit.php?id=<?php echo $row['id']; ?>" class="text-blue-600 hover:text-blue-900"><i class="fa-solid fa-edit"></i></a>
-                                        <a href="hapus.php?id=<?php echo $row['id']; ?>" class="text-red-600 hover:text-red-900" onclick="return confirm('Yakin ingin menghapus?')"><i class="fa-solid fa-trash"></i></a>
+                                        <a href="edit.php?id=<?php echo (int)$row['id']; ?>" class="text-blue-600 hover:text-blue-900"><i class="fa-solid fa-edit"></i></a>
+                                        <form method="POST" action="hapus.php" class="inline" onsubmit="return confirm('Yakin ingin menghapus kue ini?')">
+                                            <input type="hidden" name="id" value="<?php echo (int)$row['id']; ?>">
+                                            <input type="hidden" name="redirect" value="index.php">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? ''); ?>">
+                                            <button type="submit" class="text-red-600 hover:text-red-900"><i class="fa-solid fa-trash"></i></button>
+                                        </form>
                                     </td>
                                 </tr>
                                 <?php endwhile; ?>

@@ -219,7 +219,8 @@ $priceRanges = [
                             <div class="flex flex-col h-full">
                                 <div class="mb-6">
                                     <span id="modalCategory" class="inline-block bg-blue-50 text-blue-600 px-4 py-1.5 rounded-full text-sm font-medium mb-4"></span>
-                                    <div class="text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent" id="modalPrice"></div>
+                                    <div class="text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent mb-3" id="modalPrice"></div>
+                                    <div id="modalStockBadge"></div>
                                 </div>
                                 <div class="flex-grow">
                                     <h4 class="text-sm font-bold text-gray-900 uppercase tracking-wider mb-2">Deskripsi Produk</h4>
@@ -229,7 +230,7 @@ $priceRanges = [
                                 </div>
                                 <div class="bg-gray-50 rounded-xl p-6 border border-gray-100">
                                     <h4 class="text-sm font-bold text-gray-900 uppercase tracking-wider mb-4">Pesan Sekarang</h4>
-                                    <div class="space-y-4">
+                                    <div id="modalOrderControls" class="space-y-4">
                                         <div>
                                             <label class="block text-gray-600 text-sm mb-2">Jumlah</label>
                                             <div class="flex items-center gap-3">
@@ -245,6 +246,12 @@ $priceRanges = [
                                                 </button>
                                             </div>
                                         </div>
+                                        <div>
+                                            <label class="block text-gray-600 text-sm mb-2">Catatan (Opsional)</label>
+                                            <textarea id="modalNotes" rows="2"
+                                                placeholder="Contoh: Tolong tulis 'Selamat Ulang Tahun' di kue"
+                                                class="w-full border border-gray-200 rounded-xl py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 resize-none transition-all bg-white"></textarea>
+                                        </div>
                                         <div class="pt-2 space-y-3">
                                             <button type="button" onclick="addModalProductToCart()"
                                                 class="btn-add-cart btn-add-cart-lg">
@@ -257,6 +264,9 @@ $priceRanges = [
                                                 Pesan via WhatsApp
                                             </button>
                                         </div>
+                                    </div>
+                                    <div id="modalOutOfStock" class="hidden w-full bg-gray-200 text-gray-500 py-3 px-6 rounded-xl text-center font-semibold text-sm cursor-not-allowed">
+                                        <i class="fas fa-ban mr-2"></i>Stok Habis — Tidak Bisa Dipesan
                                     </div>
                                 </div>
                                 <button onclick="closeDetailView()"
@@ -302,19 +312,48 @@ $priceRanges = [
         document.getElementById('modalDescription').textContent = product.deskripsi;
         const bestSellerBadge = document.getElementById('modalBestSeller');
         bestSellerBadge.classList.toggle('hidden', product.is_best_seller != 1);
-        document.getElementById('quantity').value = 1;
+
+        const stok = product.stok !== undefined ? parseInt(product.stok, 10) : 0;
+        const stockBadgeEl = document.getElementById('modalStockBadge');
+        const orderControlsEl = document.getElementById('modalOrderControls');
+        const outOfStockEl = document.getElementById('modalOutOfStock');
+        const qtyInput = document.getElementById('quantity');
+        const notesInput = document.getElementById('modalNotes');
+
+        if (notesInput) notesInput.value = '';
+        qtyInput.value = 1;
+        qtyInput.max = stok > 0 ? stok : 1;
+
+        if (stok <= 0) {
+            stockBadgeEl.innerHTML = '<span class="inline-flex items-center gap-1 text-sm text-red-600 bg-red-50 px-3 py-1.5 rounded-full font-semibold"><i class="fas fa-times-circle text-xs"></i>Stok Habis</span>';
+            orderControlsEl.classList.add('hidden');
+            outOfStockEl.classList.remove('hidden');
+        } else {
+            if (stok <= 5) {
+                stockBadgeEl.innerHTML = `<span class="inline-flex items-center gap-1 text-sm text-amber-600 bg-amber-50 px-3 py-1.5 rounded-full font-semibold"><i class="fas fa-exclamation-triangle text-xs"></i>Sisa ${stok} item</span>`;
+            } else {
+                stockBadgeEl.innerHTML = `<span class="inline-flex items-center gap-1 text-sm text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-full font-semibold"><i class="fas fa-check-circle text-xs"></i>Tersedia: ${stok} item</span>`;
+            }
+            orderControlsEl.classList.remove('hidden');
+            outOfStockEl.classList.add('hidden');
+        }
+
         document.getElementById('detailModal').classList.remove('hidden');
         document.body.style.overflow = 'hidden';
     }
 
     function updateQuantity(change) {
         const qi = document.getElementById('quantity');
-        qi.value = Math.max(1, parseInt(qi.value) + change);
+        const maxStok = currentProduct && currentProduct.stok !== undefined ? Math.max(1, parseInt(currentProduct.stok, 10)) : Infinity;
+        const nextVal = Math.max(1, (parseInt(qi.value, 10) || 1) + change);
+        qi.value = Math.min(maxStok, nextVal);
     }
 
     function addModalProductToCart() {
-        if (!currentProduct) return;
-        addProductToCart(currentProduct, parseInt(document.getElementById('quantity').value) || 1);
+        if (!currentProduct || (parseInt(currentProduct.stok, 10) || 0) <= 0) return;
+        const qty = parseInt(document.getElementById('quantity').value, 10) || 1;
+        const note = (document.getElementById('modalNotes')?.value || '').trim();
+        addProductToCart(currentProduct, qty, note);
         closeDetailView();
     }
 
@@ -322,13 +361,16 @@ $priceRanges = [
 
     function sendWhatsAppOrder(event) {
         event.preventDefault();
+        if (!currentProduct || (parseInt(currentProduct.stok, 10) || 0) <= 0) return;
         if (!storeWhatsApp) {
             alert('Nomor WhatsApp toko belum diatur oleh admin.');
             return;
         }
-        const quantity = document.getElementById('quantity').value;
+        const quantity = parseInt(document.getElementById('quantity').value, 10) || 1;
+        const notes = (document.getElementById('modalNotes')?.value || '').trim();
         const totalPrice = currentProduct.harga * quantity;
         let message = `Halo, saya ingin memesan:\n\n*${currentProduct.nama}*\nJumlah: ${quantity}\nTotal: Rp ${new Intl.NumberFormat('id-ID').format(totalPrice)}\n`;
+        if (notes) message += `\nCatatan: ${notes}\n`;
         window.open(`https://wa.me/${storeWhatsApp}?text=${encodeURIComponent(message)}`, '_blank');
     }
 

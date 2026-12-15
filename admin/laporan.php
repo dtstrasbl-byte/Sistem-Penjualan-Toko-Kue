@@ -78,7 +78,7 @@ require_once 'config.php';
                                 <h3 class="text-2xl font-bold" id="sumOrders">0</h3>
                             </div>
                             <div class="bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl p-5 text-white">
-                                <p class="text-emerald-100 text-xs">Total Pendapatan</p>
+                                <p class="text-emerald-100 text-xs">Pendapatan (Pesanan Selesai)</p>
                                 <h3 class="text-2xl font-bold" id="sumRevenue">Rp 0</h3>
                             </div>
                             <div class="bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl p-5 text-white">

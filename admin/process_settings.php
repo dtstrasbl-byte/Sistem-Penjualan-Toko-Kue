@@ -1,5 +1,11 @@
 <?php
+session_start();
 header('Content-Type: application/json');
+if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Akses ditolak. Silakan login sebagai admin.']);
+    exit;
+}
 require_once 'config.php';
 
 // Fungsi untuk memperbarui setting

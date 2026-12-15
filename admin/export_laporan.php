@@ -40,7 +40,8 @@ switch ($period) {
         $dateCondition = "o.created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)";
 }
 
-$statusFilter = "AND o.status != 'dibatalkan'";
+$nonCancelledFilter = "AND o.status != 'dibatalkan'";
+$completedFilter = "AND o.status = 'selesai'";
 $filename = "laporan_{$type}_" . date('Y-m-d') . ".csv";
 
 header('Content-Type: text/csv; charset=utf-8');
@@ -55,7 +56,7 @@ try {
         case 'penjualan':
             fputcsv($output, ['Kode Pesanan', 'Pelanggan', 'Total', 'Status', 'Metode Bayar', 'Tanggal']);
             $sql = "SELECT o.order_code, o.customer_name, o.total_amount, o.status, o.payment_method, o.created_at
-                    FROM orders o WHERE $dateCondition $statusFilter ORDER BY o.created_at DESC";
+                    FROM orders o WHERE $dateCondition $nonCancelledFilter ORDER BY o.created_at DESC";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
             $paymentLabels = ['qris' => 'QRIS', 'tunai' => 'Tunai', 'transfer' => 'Transfer Bank', 'cod' => 'COD'];
@@ -77,7 +78,7 @@ try {
             $sql = "SELECT oi.product_name, SUM(oi.quantity) as total_sold,
                            SUM(oi.subtotal) as total_revenue, COUNT(DISTINCT oi.order_id) as order_count
                     FROM order_items oi JOIN orders o ON o.id = oi.order_id
-                    WHERE $dateCondition $statusFilter
+                    WHERE $dateCondition $completedFilter
                     GROUP BY oi.product_name ORDER BY total_sold DESC";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
@@ -87,10 +88,10 @@ try {
             break;
 
         case 'pendapatan':
-            fputcsv($output, ['Tanggal', 'Jumlah Pesanan', 'Total Pendapatan']);
+            fputcsv($output, ['Tanggal', 'Jumlah Pesanan Selesai', 'Total Pendapatan']);
             $sql = "SELECT DATE_FORMAT(o.created_at, '%Y-%m-%d') as tanggal, COUNT(*) as total_orders,
                            COALESCE(SUM(o.total_amount), 0) as total_revenue
-                    FROM orders o WHERE $dateCondition $statusFilter
+                    FROM orders o WHERE $dateCondition $completedFilter
                     GROUP BY tanggal ORDER BY tanggal ASC";
             $stmt = $db->prepare($sql);
             $stmt->execute($params);

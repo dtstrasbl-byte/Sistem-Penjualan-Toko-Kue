@@ -147,9 +147,16 @@ require_once 'auth_check.php';
                             }
                             echo "<td class='px-6 py-4 whitespace-nowrap text-sm'>$stokBadge</td>";
                             echo "<td class='px-6 py-4 text-sm text-gray-500'>" . (strlen($row['deskripsi']) > 50 ? substr($row['deskripsi'], 0, 50) . '...' : $row['deskripsi']) . "</td>";
+                            $csrfVal = htmlspecialchars($_SESSION['csrf_token'] ?? '', ENT_QUOTES);
+                            $safeId = (int)$row['id'];
                             echo "<td class='px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2'>
-                                    <a href='edit.php?id={$row['id']}' class='text-blue-600 hover:text-blue-900'><i class='fa-solid fa-edit'></i></a>
-                                    <a href='hapus.php?id={$row['id']}' class='text-red-600 hover:text-red-900' onclick='return confirm(\"Yakin ingin menghapus?\")'><i class='fa-solid fa-trash'></i></a>
+                                    <a href='edit.php?id={$safeId}' class='text-blue-600 hover:text-blue-900'><i class='fa-solid fa-edit'></i></a>
+                                    <form method='POST' action='hapus.php' class='inline' onsubmit='return confirm(\"Yakin ingin menghapus kue ini?\")'>
+                                        <input type='hidden' name='id' value='{$safeId}'>
+                                        <input type='hidden' name='redirect' value='kelola.php'>
+                                        <input type='hidden' name='csrf_token' value='{$csrfVal}'>
+                                        <button type='submit' class='text-red-600 hover:text-red-900'><i class='fa-solid fa-trash'></i></button>
+                                    </form>
                                 </td>";
                             echo "</tr>";
                         }

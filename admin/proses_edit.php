@@ -1,4 +1,5 @@
 <?php
+require_once 'auth_check.php';
 require_once 'config.php';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
