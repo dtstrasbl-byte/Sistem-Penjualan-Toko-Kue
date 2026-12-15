@@ -1,0 +1,496 @@
+<?php
+require_once 'admin/config.php';
+require_once 'customer_auth.php';
+
+// Redirect ke login jika belum login
+if (!isCustomerLoggedIn()) {
+    header('Location: login_customer.php?redirect=tracking');
+    exit;
+}
+
+include 'header.php';
+
+$customer = getCustomerData();
+
+// Ambil semua pesanan pelanggan
+$activeOrders = [];
+$completedOrders = [];
+try {
+    $stmt = $db->prepare("SELECT o.*, (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) as item_count FROM orders o WHERE o.customer_id = ? ORDER BY o.created_at DESC");
+    $stmt->execute([$customer['id']]);
+    $allOrders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    foreach ($allOrders as $order) {
+        if (in_array($order['status'], ['selesai', 'dibatalkan'])) {
+            $completedOrders[] = $order;
+        } else {
+            $activeOrders[] = $order;
+        }
+    }
+} catch (PDOException $e) {
+    // Silent
+}
+
+// Detail pesanan jika ada parameter ?detail=ORDER_CODE
+$detailOrder = null;
+$detailItems = [];
+if (isset($_GET['detail'])) {
+    try {
+        $stmt = $db->prepare("SELECT * FROM orders WHERE order_code = ? AND customer_id = ?");
+        $stmt->execute([trim($_GET['detail']), $customer['id']]);
+        $detailOrder = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($detailOrder) {
+            $stmt2 = $db->prepare("SELECT oi.*, k.gambar FROM order_items oi LEFT JOIN kue k ON oi.kue_id = k.id WHERE oi.order_id = ?");
+            $stmt2->execute([$detailOrder['id']]);
+            $detailItems = $stmt2->fetchAll(PDO::FETCH_ASSOC);
+        }
+    } catch (PDOException $e) {
+        $detailOrder = null;
+    }
+}
+
+// Status config
+$statusConfig = [
+    'pending'    => ['label' => 'Menunggu Konfirmasi', 'color' => 'amber',   'icon' => 'clock',        'step' => 1],
+    'diproses'   => ['label' => 'Sedang Diproses',     'color' => 'blue',    'icon' => 'cog',          'step' => 2],
+    'dikirim'    => ['label' => 'Sedang Dikirim',      'color' => 'indigo',  'icon' => 'truck',        'step' => 3],
+    'selesai'    => ['label' => 'Selesai',             'color' => 'emerald', 'icon' => 'check-circle', 'step' => 4],
+    'dibatalkan' => ['label' => 'Dibatalkan',          'color' => 'red',     'icon' => 'times-circle', 'step' => 0],
+];
+
+$paymentLabels = [
+    'transfer' => 'Transfer Bank',
+    'cod'      => 'Bayar di Tempat (COD)',
+    'qris'     => 'QRIS',
+];
+?>
+
+<style>
+    .order-card { transition: all 0.3s ease; border: 1px solid #f1f5f9; }
+    .order-card:hover { transform: translateY(-3px); box-shadow: 0 12px 40px rgba(0,0,0,0.08); border-color: #e2e8f0; }
+    .tab-filter { transition: all 0.25s ease; }
+    .tab-filter.active {
+        background: linear-gradient(135deg, #3b82f6, #6366f1);
+        color: white;
+        box-shadow: 0 4px 15px rgba(59, 130, 246, 0.35);
+    }
+    .tab-filter:not(.active):hover { background: #f1f5f9; color: #1e293b; }
+    .timeline-step { position: relative; }
+    .timeline-step .timeline-dot {
+        width: 40px; height: 40px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        background: #f1f5f9; color: #94a3b8;
+        font-size: 14px; z-index: 2; position: relative;
+        transition: all 0.3s ease;
+    }
+    .timeline-step.active .timeline-dot {
+        background: linear-gradient(135deg, #3b82f6, #6366f1);
+        color: white; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+    }
+    .timeline-step.completed .timeline-dot {
+        background: linear-gradient(135deg, #22c55e, #16a34a);
+        color: white; box-shadow: 0 4px 15px rgba(34, 197, 94, 0.3);
+    }
+    .timeline-step.cancelled .timeline-dot {
+        background: linear-gradient(135deg, #ef4444, #dc2626);
+        color: white;
+    }
+    .timeline-connector { height: 3px; flex: 1; background: #e2e8f0; transition: background 0.3s ease; }
+    .timeline-connector.done { background: linear-gradient(90deg, #22c55e, #3b82f6); }
+    .tracking-card { transition: all 0.3s ease; }
+    .tracking-card:hover { transform: translateY(-2px); box-shadow: 0 10px 40px rgba(0,0,0,0.08); }
+    .badge-count {
+        min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+        border-radius: 9999px; font-size: 11px; font-weight: 700; padding: 0 6px;
+    }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-card { animation: fadeUp 0.4s ease-out forwards; opacity: 0; }
+</style>
+
+<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+
+<?php if ($detailOrder):
+    // ===== DETAIL VIEW =====
+    $currentStatus = $detailOrder['status'];
+    $cfg = $statusConfig[$currentStatus];
+    $currentStep = $cfg['step'];
+    $isCancelled = $currentStatus === 'dibatalkan';
+?>
+    <!-- Back Button -->
+    <a href="tracking.php" class="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-blue-600 font-semibold mb-6 transition-colors group">
+        <i class="fas fa-arrow-left group-hover:-translate-x-1 transition-transform"></i> Kembali ke Riwayat Pesanan
+    </a>
+
+    <div class="space-y-6">
+        <!-- Status Badge & Timeline -->
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 tracking-card">
+            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
+                <div>
+                    <p class="text-sm text-gray-500 mb-1">Kode Pesanan</p>
+                    <h2 class="text-2xl font-extrabold text-gray-900"><?php echo htmlspecialchars($detailOrder['order_code']); ?></h2>
+                </div>
+                <span class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold
+                    bg-<?php echo $cfg['color']; ?>-50 text-<?php echo $cfg['color']; ?>-700 border border-<?php echo $cfg['color']; ?>-200">
+                    <i class="fas fa-<?php echo $cfg['icon']; ?>"></i>
+                    <?php echo $cfg['label']; ?>
+                </span>
+            </div>
+
+            <?php if (!$isCancelled): ?>
+            <div class="flex items-center justify-between px-4">
+                <?php
+                $steps = [
+                    ['label' => 'Pending',  'icon' => 'clock', 'step' => 1],
+                    ['label' => 'Diproses', 'icon' => 'cog',   'step' => 2],
+                    ['label' => 'Dikirim',  'icon' => 'truck',  'step' => 3],
+                    ['label' => 'Selesai',  'icon' => 'check',  'step' => 4],
+                ];
+                foreach ($steps as $i => $s):
+                    $isCompleted = $s['step'] < $currentStep;
+                    $isActive = $s['step'] === $currentStep;
+                    $stepClass = $isCompleted ? 'completed' : ($isActive ? 'active' : '');
+                ?>
+                <div class="timeline-step <?php echo $stepClass; ?> flex flex-col items-center">
+                    <div class="timeline-dot">
+                        <?php if ($isCompleted): ?>
+                            <i class="fas fa-check"></i>
+                        <?php else: ?>
+                            <i class="fas fa-<?php echo $s['icon']; ?>"></i>
+                        <?php endif; ?>
+                    </div>
+                    <span class="text-xs font-semibold mt-2 <?php echo ($isCompleted || $isActive) ? 'text-gray-700' : 'text-gray-400'; ?>">
+                        <?php echo $s['label']; ?>
+                    </span>
+                </div>
+                <?php if ($i < count($steps) - 1): ?>
+                    <div class="timeline-connector <?php echo ($s['step'] < $currentStep) ? 'done' : ''; ?> mx-2"></div>
+                <?php endif; ?>
+                <?php endforeach; ?>
+            </div>
+            <?php else: ?>
+            <div class="bg-red-50 rounded-xl p-4 text-center">
+                <p class="text-red-600 font-semibold text-sm"><i class="fas fa-ban mr-2"></i>Pesanan ini telah dibatalkan</p>
+            </div>
+            <?php endif; ?>
+        </div>
+
+        <!-- Order Details Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Customer Info -->
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 tracking-card">
+                <h3 class="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+                    <i class="fas fa-user text-blue-500"></i> Info Pemesan
+                </h3>
+                <div class="space-y-3">
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-user-tag text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400">Nama</p>
+                            <p class="text-sm font-semibold text-gray-800"><?php echo htmlspecialchars($detailOrder['customer_name']); ?></p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-phone text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400">Telepon</p>
+                            <p class="text-sm font-semibold text-gray-800"><?php echo htmlspecialchars($detailOrder['customer_phone']); ?></p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-truck text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400">Pengiriman</p>
+                            <?php if (($detailOrder['delivery_type'] ?? 'pickup') === 'delivery'): ?>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 mt-0.5">
+                                    <i class="fas fa-motorcycle"></i> Pesan Antar (<?= number_format($detailOrder['distance_km'] ?? 0, 1); ?> km)
+                                </span>
+                            <?php else: ?>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 mt-0.5">
+                                    <i class="fas fa-store"></i> Ambil di Toko
+                                </span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-map-marker-alt text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400"><?= ($detailOrder['delivery_type'] ?? 'pickup') === 'delivery' ? 'Alamat Pengantaran' : 'Alamat Pengambilan'; ?></p>
+                            <p class="text-sm font-semibold text-gray-800"><?php echo nl2br(htmlspecialchars($detailOrder['customer_address'])); ?></p>
+                        </div>
+                    </div>
+                    <?php if ($detailOrder['notes']): ?>
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-sticky-note text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400">Catatan</p>
+                            <p class="text-sm text-gray-700"><?php echo nl2br(htmlspecialchars($detailOrder['notes'])); ?></p>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <!-- Payment Info -->
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 tracking-card">
+                <h3 class="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+                    <i class="fas fa-credit-card text-emerald-500"></i> Info Pembayaran
+                </h3>
+                <div class="space-y-3">
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-wallet text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400">Metode</p>
+                            <p class="text-sm font-semibold text-gray-800"><?php echo $paymentLabels[$detailOrder['payment_method']] ?? $detailOrder['payment_method']; ?></p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-calendar text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400">Tanggal Pesan</p>
+                            <p class="text-sm font-semibold text-gray-800"><?php echo date('d M Y, H:i', strtotime($detailOrder['created_at'])); ?></p>
+                        </div>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <i class="fas fa-sync-alt text-gray-400 mt-1 w-5 text-center"></i>
+                        <div>
+                            <p class="text-xs text-gray-400">Terakhir Diperbarui</p>
+                            <p class="text-sm font-semibold text-gray-800"><?php echo date('d M Y, H:i', strtotime($detailOrder['updated_at'])); ?></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Order Items -->
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden tracking-card">
+            <div class="p-6 border-b border-gray-100">
+                <h3 class="text-lg font-bold text-gray-900 flex items-center gap-2">
+                    <i class="fas fa-box text-amber-500"></i> Detail Pesanan
+                </h3>
+            </div>
+            <div class="divide-y divide-gray-50">
+                <?php 
+                $subtotalCalc = 0;
+                foreach ($detailItems as $oi): 
+                    $subtotalCalc += $oi['subtotal'];
+                ?>
+                <div class="flex items-center gap-4 p-5">
+                    <?php if ($oi['gambar']): ?>
+                    <img src="admin/uploads/<?php echo htmlspecialchars($oi['gambar']); ?>" class="w-14 h-14 rounded-xl object-cover flex-shrink-0" alt="">
+                    <?php else: ?>
+                    <div class="w-14 h-14 rounded-xl bg-gray-100 flex items-center justify-center flex-shrink-0">
+                        <i class="fas fa-birthday-cake text-gray-300"></i>
+                    </div>
+                    <?php endif; ?>
+                    <div class="flex-1 min-w-0">
+                        <h4 class="font-semibold text-gray-800 text-sm"><?php echo htmlspecialchars($oi['product_name']); ?></h4>
+                        <p class="text-xs text-gray-400"><?php echo $oi['quantity']; ?>x Rp <?php echo number_format($oi['unit_price'], 0, ',', '.'); ?></p>
+                    </div>
+                    <span class="font-bold text-gray-800 text-sm whitespace-nowrap">Rp <?php echo number_format($oi['subtotal'], 0, ',', '.'); ?></span>
+                </div>
+                <?php endforeach; ?>
+            </div>
+
+            <!-- Breakdown Subtotal + Ongkir + Total -->
+            <div class="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 border-t border-blue-100 space-y-2.5">
+                <div class="flex justify-between items-center text-sm">
+                    <span class="text-gray-600">Subtotal Produk</span>
+                    <span class="font-semibold text-gray-800">Rp <?php echo number_format($subtotalCalc, 0, ',', '.'); ?></span>
+                </div>
+                <div class="flex justify-between items-center text-sm">
+                    <span class="text-gray-600">
+                        Ongkos Kirim
+                        <?php if (($detailOrder['delivery_type'] ?? 'pickup') === 'delivery'): ?>
+                            <span class="text-xs text-gray-400">(<?= number_format($detailOrder['distance_km'] ?? 0, 1); ?> km)</span>
+                        <?php else: ?>
+                            <span class="text-xs text-gray-400">(Ambil di Toko)</span>
+                        <?php endif; ?>
+                    </span>
+                    <?php if (($detailOrder['shipping_cost'] ?? 0) > 0): ?>
+                        <span class="font-semibold text-blue-700">Rp <?php echo number_format($detailOrder['shipping_cost'], 0, ',', '.'); ?></span>
+                    <?php else: ?>
+                        <span class="font-semibold text-emerald-600">Gratis (Rp 0)</span>
+                    <?php endif; ?>
+                </div>
+                <div class="border-t border-blue-200/60 pt-3 flex justify-between items-center">
+                    <span class="text-base font-bold text-gray-800">Total Pembayaran</span>
+                    <span class="text-2xl font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+                        Rp <?php echo number_format($detailOrder['total_amount'], 0, ',', '.'); ?>
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<?php else: ?>
+    <!-- ===== ORDER HISTORY LIST VIEW ===== -->
+    <div class="text-center mb-8">
+        <div class="inline-flex items-center gap-2 bg-blue-50 rounded-full px-4 py-1.5 mb-4">
+            <i class="fas fa-shopping-bag text-blue-500 text-xs"></i>
+            <span class="text-blue-600 text-sm font-semibold">Riwayat Pesanan</span>
+        </div>
+        <h1 class="text-3xl md:text-4xl font-extrabold text-gray-900 mb-3">Riwayat Pesanan Anda</h1>
+        <p class="text-gray-500 max-w-lg mx-auto">Pantau semua pesanan aktif dan riwayat belanja Anda di IDEW BAKERY</p>
+    </div>
+
+    <!-- Tab Filters -->
+    <div class="flex gap-3 mb-8 justify-center flex-wrap">
+        <button onclick="filterOrders('aktif')" id="tab-aktif"
+            class="tab-filter active px-5 py-2.5 rounded-xl font-semibold text-sm text-gray-600 flex items-center gap-2">
+            <i class="fas fa-spinner"></i> Pesanan Aktif
+            <?php if (count($activeOrders) > 0): ?>
+                <span class="badge-count bg-white/30 text-current"><?php echo count($activeOrders); ?></span>
+            <?php endif; ?>
+        </button>
+        <button onclick="filterOrders('selesai')" id="tab-selesai"
+            class="tab-filter px-5 py-2.5 rounded-xl font-semibold text-sm text-gray-600 flex items-center gap-2">
+            <i class="fas fa-check-circle"></i> Selesai / Dibatalkan
+            <?php if (count($completedOrders) > 0): ?>
+                <span class="badge-count bg-gray-100 text-gray-600"><?php echo count($completedOrders); ?></span>
+            <?php endif; ?>
+        </button>
+    </div>
+
+    <!-- Active Orders -->
+    <div id="section-aktif">
+        <?php if (empty($activeOrders)): ?>
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center">
+                <div class="w-20 h-20 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <i class="fas fa-check-double text-emerald-400 text-3xl"></i>
+                </div>
+                <h3 class="text-lg font-bold text-gray-700 mb-2">Tidak Ada Pesanan Aktif</h3>
+                <p class="text-gray-500 text-sm mb-6">Semua pesanan Anda sudah selesai diproses.</p>
+                <a href="products.php" class="inline-flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-6 py-2.5 rounded-xl text-sm font-semibold hover:shadow-lg hover:shadow-blue-500/25 transition-all">
+                    <i class="fas fa-shopping-bag"></i> Belanja Sekarang
+                </a>
+            </div>
+        <?php else: ?>
+            <div class="space-y-4">
+                <?php foreach ($activeOrders as $idx => $order):
+                    $cfg = $statusConfig[$order['status']] ?? $statusConfig['pending'];
+                ?>
+                <div class="order-card bg-white rounded-2xl shadow-sm p-5 animate-card" style="animation-delay: <?php echo $idx * 0.08; ?>s">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="flex items-center gap-4">
+                            <div class="w-12 h-12 rounded-xl bg-<?php echo $cfg['color']; ?>-50 flex items-center justify-center flex-shrink-0">
+                                <i class="fas fa-<?php echo $cfg['icon']; ?> text-<?php echo $cfg['color']; ?>-500 text-lg"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-gray-900"><?php echo htmlspecialchars($order['order_code']); ?></h3>
+                                <p class="text-xs text-gray-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                                    <span><i class="fas fa-calendar-alt mr-1"></i><?php echo date('d M Y, H:i', strtotime($order['created_at'])); ?></span>
+                                    <span>•</span>
+                                    <span><?php echo $order['item_count']; ?> item</span>
+                                    <span>•</span>
+                                    <?php if (($order['delivery_type'] ?? 'pickup') === 'delivery'): ?>
+                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
+                                            <i class="fas fa-motorcycle text-[10px]"></i> Delivery (<?= number_format($order['distance_km'] ?? 0, 1); ?> km)
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md">
+                                            <i class="fas fa-store text-[10px]"></i> Ambil di Toko
+                                        </span>
+                                    <?php endif; ?>
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3 sm:gap-4">
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold
+                                bg-<?php echo $cfg['color']; ?>-50 text-<?php echo $cfg['color']; ?>-700 border border-<?php echo $cfg['color']; ?>-200">
+                                <i class="fas fa-<?php echo $cfg['icon']; ?>"></i> <?php echo $cfg['label']; ?>
+                            </span>
+                            <span class="font-extrabold text-gray-900 whitespace-nowrap">Rp <?php echo number_format($order['total_amount'], 0, ',', '.'); ?></span>
+                            <a href="tracking.php?detail=<?php echo urlencode($order['order_code']); ?>"
+                                class="inline-flex items-center gap-1.5 text-blue-600 hover:text-blue-800 font-semibold text-sm transition-colors whitespace-nowrap">
+                                Detail <i class="fas fa-chevron-right text-[10px]"></i>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+
+    <!-- Completed Orders -->
+    <div id="section-selesai" class="hidden">
+        <?php if (empty($completedOrders)): ?>
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-12 text-center">
+                <div class="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <i class="fas fa-box-open text-gray-300 text-3xl"></i>
+                </div>
+                <h3 class="text-lg font-bold text-gray-700 mb-2">Belum Ada Riwayat</h3>
+                <p class="text-gray-500 text-sm">Pesanan yang sudah selesai atau dibatalkan akan muncul di sini.</p>
+            </div>
+        <?php else: ?>
+            <div class="space-y-4">
+                <?php foreach ($completedOrders as $idx => $order):
+                    $cfg = $statusConfig[$order['status']] ?? $statusConfig['pending'];
+                ?>
+                <div class="order-card bg-white rounded-2xl shadow-sm p-5 animate-card" style="animation-delay: <?php echo $idx * 0.08; ?>s">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="flex items-center gap-4">
+                            <div class="w-12 h-12 rounded-xl bg-<?php echo $cfg['color']; ?>-50 flex items-center justify-center flex-shrink-0">
+                                <i class="fas fa-<?php echo $cfg['icon']; ?> text-<?php echo $cfg['color']; ?>-500 text-lg"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-gray-900"><?php echo htmlspecialchars($order['order_code']); ?></h3>
+                                <p class="text-xs text-gray-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                                    <span><i class="fas fa-calendar-alt mr-1"></i><?php echo date('d M Y, H:i', strtotime($order['created_at'])); ?></span>
+                                    <span>•</span>
+                                    <span><?php echo $order['item_count']; ?> item</span>
+                                    <span>•</span>
+                                    <?php if (($order['delivery_type'] ?? 'pickup') === 'delivery'): ?>
+                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
+                                            <i class="fas fa-motorcycle text-[10px]"></i> Delivery (<?= number_format($order['distance_km'] ?? 0, 1); ?> km)
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md">
+                                            <i class="fas fa-store text-[10px]"></i> Ambil di Toko
+                                        </span>
+                                    <?php endif; ?>
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3 sm:gap-4">
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold
+                                bg-<?php echo $cfg['color']; ?>-50 text-<?php echo $cfg['color']; ?>-700 border border-<?php echo $cfg['color']; ?>-200">
+                                <i class="fas fa-<?php echo $cfg['icon']; ?>"></i> <?php echo $cfg['label']; ?>
+                            </span>
+                            <span class="font-extrabold text-gray-900 whitespace-nowrap">Rp <?php echo number_format($order['total_amount'], 0, ',', '.'); ?></span>
+                            <a href="tracking.php?detail=<?php echo urlencode($order['order_code']); ?>"
+                                class="inline-flex items-center gap-1.5 text-blue-600 hover:text-blue-800 font-semibold text-sm transition-colors whitespace-nowrap">
+                                Detail <i class="fas fa-chevron-right text-[10px]"></i>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+
+<?php endif; ?>
+</div>
+
+<script>
+function filterOrders(tab) {
+    document.getElementById('section-aktif').classList.add('hidden');
+    document.getElementById('section-selesai').classList.add('hidden');
+    document.getElementById('tab-aktif').classList.remove('active');
+    document.getElementById('tab-selesai').classList.remove('active');
+
+    document.getElementById('section-' + tab).classList.remove('hidden');
+    document.getElementById('tab-' + tab).classList.add('active');
+
+    // Re-trigger animations
+    document.querySelectorAll('#section-' + tab + ' .animate-card').forEach(card => {
+        card.style.animation = 'none';
+        card.offsetHeight;
+        card.style.animation = '';
+    });
+}
+</script>
+
+<?php include 'footer.php'; ?>

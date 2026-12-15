@@ -1,0 +1,20 @@
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temporary & log files
+*.log
+*.tmp
+temp_*/
+__pycache__/
+*.pyc
+
+# Local helper scripts & scratch files
+generate_docx.py
+generate_pdf.py
+check_db.php
