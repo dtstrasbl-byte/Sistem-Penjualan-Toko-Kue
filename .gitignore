@@ -18,3 +18,7 @@ __pycache__/
 generate_docx.py
 generate_pdf.py
 check_db.php
+
+# Customer payment proof uploads (keep directory & .htaccess)
+admin/uploads/payments/*
+!admin/uploads/payments/.htaccess

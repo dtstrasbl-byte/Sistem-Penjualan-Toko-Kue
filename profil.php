@@ -112,8 +112,8 @@ $statusConfig = [
                             </div>
                         </div>
                         <div class="mb-8">
-                            <label class="block text-sm font-semibold text-gray-700 mb-2">Alamat Pengiriman Default</label>
-                            <textarea id="alamat" rows="3" class="input-field"><?php echo htmlspecialchars($customer['alamat']); ?></textarea>
+                            <label class="block text-sm font-semibold text-gray-700 mb-2">Alamat Lengkap <span class="text-gray-400 font-normal">(Opsional)</span></label>
+                            <textarea id="alamat" rows="3" class="input-field" placeholder="Masukkan alamat tempat tinggal Anda"><?php echo htmlspecialchars($customer['alamat']); ?></textarea>
                         </div>
                         
                         <div class="flex justify-end">

@@ -2,16 +2,26 @@
 session_start();
 require_once 'admin/config.php';
 
+$redirectMap = [
+    'checkout'  => 'checkout.php',
+    'tracking'  => 'tracking.php',
+    'testimoni' => 'testimoni.php',
+    'profil'    => 'profil.php'
+];
+$redirectKey = (isset($_GET['redirect']) && isset($redirectMap[$_GET['redirect']])) ? $_GET['redirect'] : '';
+$targetRedirect = $redirectKey !== '' ? $redirectMap[$redirectKey] : 'profil.php';
+
 if (isset($_SESSION['customer_logged_in']) && $_SESSION['customer_logged_in'] === true) {
-    header('Location: profil.php');
+    header('Location: ' . $targetRedirect);
     exit();
 }
 
 $error = '';
+$resetSuccess = isset($_GET['reset']) && $_GET['reset'] === 'success';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = filter_var($_POST['email'], FILTER_SANITIZE_EMAIL);
-    $password = $_POST['password'];
+    $email = trim(filter_var($_POST['email'] ?? '', FILTER_SANITIZE_EMAIL));
+    $password = $_POST['password'] ?? '';
 
     try {
         $stmt = $db->prepare("SELECT * FROM customers WHERE email = ?");
@@ -19,19 +29,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $customer = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($customer && password_verify($password, $customer['password'])) {
+            session_regenerate_id(true);
             $_SESSION['customer_logged_in'] = true;
             $_SESSION['customer_id'] = $customer['id'];
             $_SESSION['customer_name'] = $customer['nama'];
             $_SESSION['customer_email'] = $customer['email'];
             $_SESSION['customer_phone'] = $customer['phone'];
             $_SESSION['customer_address'] = $customer['alamat'];
-            
-            // Redirect ke halaman checkout jika ada parameter redirect, jika tidak ke profil
-            if (isset($_GET['redirect']) && $_GET['redirect'] === 'checkout') {
-                header('Location: checkout.php');
-            } else {
-                header('Location: profil.php');
-            }
+
+            header('Location: ' . $targetRedirect);
             exit();
         } else {
             $error = "Email atau password salah!";
@@ -92,33 +98,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <p class="mt-2 text-sm text-gray-600">Masuk ke akun Anda untuk melanjutkan.</p>
         </div>
 
-        <?php if ($error): ?>
-            <div class="bg-red-50 border-l-4 border-red-500 p-4 rounded-md relative z-10">
+        <?php if ($resetSuccess): ?>
+            <div class="bg-emerald-50 border-l-4 border-emerald-500 p-4 rounded-md relative z-10">
                 <div class="flex items-center">
-                    <i class="fas fa-exclamation-circle text-red-500 mr-3"></i>
-                    <p class="text-sm text-red-700"><?php echo $error; ?></p>
+                    <i class="fas fa-check-circle text-emerald-500 mr-3"></i>
+                    <p class="text-sm text-emerald-700 font-medium">Password berhasil diperbarui! Silakan masuk dengan password baru Anda.</p>
                 </div>
             </div>
         <?php endif; ?>
 
-        <?php if (isset($_GET['redirect']) && $_GET['redirect'] === 'checkout'): ?>
+        <?php if ($error): ?>
+            <div class="bg-red-50 border-l-4 border-red-500 p-4 rounded-md relative z-10">
+                <div class="flex items-center">
+                    <i class="fas fa-exclamation-circle text-red-500 mr-3"></i>
+                    <p class="text-sm text-red-700"><?php echo htmlspecialchars($error); ?></p>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($redirectKey === 'checkout'): ?>
             <div class="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-md relative z-10 mb-4">
                 <div class="flex items-center">
                     <i class="fas fa-exclamation-triangle text-amber-500 mr-3"></i>
                     <p class="text-sm text-amber-700">Anda harus login terlebih dahulu untuk melakukan checkout pesanan.</p>
                 </div>
             </div>
+        <?php elseif ($redirectKey === 'tracking'): ?>
+            <div class="bg-blue-50 border-l-4 border-blue-500 p-4 rounded-md relative z-10 mb-4">
+                <div class="flex items-center">
+                    <i class="fas fa-info-circle text-blue-500 mr-3"></i>
+                    <p class="text-sm text-blue-700">Silakan masuk ke akun Anda untuk melihat dan melacak riwayat pesanan.</p>
+                </div>
+            </div>
         <?php endif; ?>
 
         <form class="mt-8 space-y-6 relative z-10" method="POST" action="">
-            <div class="space-y-5">
+            <div class="space-y-4">
                 <div class="relative">
                     <i class="fas fa-envelope absolute top-3.5 left-3 text-gray-400"></i>
                     <input name="email" type="email" required class="input-field" placeholder="Email Address" value="<?php echo isset($_POST['email']) ? htmlspecialchars($_POST['email']) : ''; ?>">
                 </div>
-                <div class="relative">
-                    <i class="fas fa-lock absolute top-3.5 left-3 text-gray-400"></i>
-                    <input name="password" type="password" required class="input-field" placeholder="Password">
+                <div>
+                    <div class="relative">
+                        <i class="fas fa-lock absolute top-3.5 left-3 text-gray-400"></i>
+                        <input name="password" type="password" required class="input-field" placeholder="Password">
+                    </div>
+                    <div class="flex justify-end mt-2">
+                        <a href="lupa_password.php<?php echo $redirectKey !== '' ? '?redirect=' . urlencode($redirectKey) : ''; ?>" class="text-xs font-semibold text-blue-600 hover:text-blue-500 transition-colors">
+                            Lupa password?
+                        </a>
+                    </div>
                 </div>
             </div>
 
@@ -135,7 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div class="text-center mt-6 relative z-10">
             <p class="text-sm text-gray-600">
                 Belum punya akun? 
-                <a href="register.php<?php echo isset($_GET['redirect']) ? '?redirect=' . $_GET['redirect'] : ''; ?>" class="font-semibold text-blue-600 hover:text-blue-500 transition-colors">Daftar sekarang</a>
+                <a href="register.php<?php echo $redirectKey !== '' ? '?redirect=' . urlencode($redirectKey) : ''; ?>" class="font-semibold text-blue-600 hover:text-blue-500 transition-colors">Daftar sekarang</a>
             </p>
             <p class="mt-4">
                 <a href="index.php" class="text-sm text-gray-500 hover:text-gray-700"><i class="fas fa-arrow-left mr-1"></i> Kembali ke Beranda</a>

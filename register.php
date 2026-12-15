@@ -2,8 +2,17 @@
 session_start();
 require_once 'admin/config.php';
 
+$redirectMap = [
+    'checkout'  => 'checkout.php',
+    'tracking'  => 'tracking.php',
+    'testimoni' => 'testimoni.php',
+    'profil'    => 'profil.php'
+];
+$redirectKey = (isset($_GET['redirect']) && isset($redirectMap[$_GET['redirect']])) ? $_GET['redirect'] : '';
+$targetRedirect = $redirectKey !== '' ? $redirectMap[$redirectKey] : 'profil.php';
+
 if (isset($_SESSION['customer_logged_in']) && $_SESSION['customer_logged_in'] === true) {
-    header('Location: profil.php');
+    header('Location: ' . $targetRedirect);
     exit();
 }
 
@@ -38,19 +47,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $customer_id = $db->lastInsertId();
                     
                     // Auto login
+                    session_regenerate_id(true);
                     $_SESSION['customer_logged_in'] = true;
                     $_SESSION['customer_id'] = $customer_id;
                     $_SESSION['customer_name'] = $nama;
                     $_SESSION['customer_email'] = $email;
                     $_SESSION['customer_phone'] = $phone;
                     $_SESSION['customer_address'] = $alamat;
-                    
-                    // Redirect ke checkout jika berasal dari checkout
-                    if (isset($_GET['redirect']) && $_GET['redirect'] === 'checkout') {
-                        header('Location: checkout.php');
-                    } else {
-                        header('Location: profil.php');
-                    }
+
+                    header('Location: ' . $targetRedirect);
                     exit();
                 } else {
                     $error = "Terjadi kesalahan saat menyimpan data.";
@@ -147,12 +152,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <div class="relative">
                 <i class="fas fa-phone absolute top-3.5 left-3 text-gray-400"></i>
-                <input name="phone" type="tel" class="input-field" placeholder="Nomor Telepon (Opsional)" value="<?php echo isset($_POST['phone']) ? htmlspecialchars($_POST['phone']) : ''; ?>">
+                <input name="phone" type="tel" required class="input-field" placeholder="Nomor WhatsApp / Telepon" value="<?php echo isset($_POST['phone']) ? htmlspecialchars($_POST['phone']) : ''; ?>">
             </div>
 
             <div class="relative">
                 <i class="fas fa-map-marker-alt absolute top-3.5 left-3 text-gray-400"></i>
-                <textarea name="alamat" rows="2" class="input-field" placeholder="Alamat Pengiriman (Opsional)"><?php echo isset($_POST['alamat']) ? htmlspecialchars($_POST['alamat']) : ''; ?></textarea>
+                <textarea name="alamat" rows="2" class="input-field" placeholder="Alamat Lengkap (Opsional)"><?php echo isset($_POST['alamat']) ? htmlspecialchars($_POST['alamat']) : ''; ?></textarea>
             </div>
 
             <div>
@@ -168,7 +173,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div class="text-center mt-6 relative z-10">
             <p class="text-sm text-gray-600">
                 Sudah punya akun? 
-                <a href="login_customer.php<?php echo isset($_GET['redirect']) ? '?redirect=' . htmlspecialchars($_GET['redirect']) : ''; ?>" class="font-semibold text-blue-600 hover:text-blue-500 transition-colors">Masuk di sini</a>
+                <a href="login_customer.php<?php echo $redirectKey !== '' ? '?redirect=' . urlencode($redirectKey) : ''; ?>" class="font-semibold text-blue-600 hover:text-blue-500 transition-colors">Masuk di sini</a>
             </p>
             <p class="mt-4">
                 <a href="index.php" class="text-sm text-gray-500 hover:text-gray-700"><i class="fas fa-arrow-left mr-1"></i> Kembali ke Beranda</a>

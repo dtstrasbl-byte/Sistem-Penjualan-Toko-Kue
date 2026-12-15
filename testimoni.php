@@ -1,28 +1,64 @@
 <?php
 require_once 'admin/config.php';
-include 'header.php';
+require_once 'customer_auth.php';
 
-// Handle testimonial submission
-$submitSuccess = false;
+if (!isset($_SESSION['testi_csrf'])) {
+    $_SESSION['testi_csrf'] = bin2hex(random_bytes(32));
+}
+
+$loggedCustomer = isCustomerLoggedIn() ? getCustomerData() : null;
+$formNama = $loggedCustomer ? ($loggedCustomer['nama'] ?? '') : '';
+$formEmail = $loggedCustomer ? ($loggedCustomer['email'] ?? '') : '';
+$formPesan = '';
+$formRating = 5;
+
+// Handle testimonial submission (with CSRF, honeypot, rate-limit, and PRG redirect)
+$submitSuccess = isset($_GET['sent']) && $_GET['sent'] === '1';
 $submitError = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_testimoni'])) {
-    $nama = sanitize($_POST['nama'] ?? '');
-    $email = sanitize($_POST['email'] ?? '');
-    $rating = isset($_POST['rating']) ? (int)$_POST['rating'] : 5;
-    $pesan = sanitize($_POST['pesan'] ?? '');
 
-    if (empty($nama) || empty($pesan)) {
-        $submitError = 'Nama dan pesan wajib diisi!';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_testimoni'])) {
+    $formNama = strip_tags(trim((string)($_POST['nama'] ?? '')));
+    $formEmail = trim(filter_var($_POST['email'] ?? '', FILTER_SANITIZE_EMAIL));
+    $formRating = isset($_POST['rating']) ? max(1, min(5, (int)$_POST['rating'])) : 5;
+    $formPesan = strip_tags(trim((string)($_POST['pesan'] ?? '')));
+    $honeypot = trim((string)($_POST['website_url'] ?? ''));
+    $csrf = $_POST['csrf_token'] ?? '';
+
+    $cooldownSeconds = 60;
+    $elapsed = time() - (int)($_SESSION['last_testimoni_at'] ?? 0);
+
+    if (!is_string($csrf) || !hash_equals($_SESSION['testi_csrf'], $csrf)) {
+        $submitError = 'Sesi formulir tidak valid. Silakan muat ulang halaman dan coba lagi.';
+    } elseif ($honeypot !== '') {
+        // Bot spam terdeteksi via honeypot
+        header('Location: testimoni.php?sent=1');
+        exit;
+    } elseif ($elapsed < $cooldownSeconds) {
+        $sisaDetik = $cooldownSeconds - $elapsed;
+        $submitError = "Mohon tunggu {$sisaDetik} detik sebelum mengirim testimoni baru.";
+    } elseif ($formNama === '' || $formPesan === '') {
+        $submitError = 'Nama dan pesan testimoni wajib diisi!';
+    } elseif (mb_strlen($formPesan) < 5) {
+        $submitError = 'Pesan testimoni terlalu singkat (minimal 5 karakter).';
+    } elseif (mb_strlen($formPesan) > 1000) {
+        $submitError = 'Pesan testimoni maksimal 1000 karakter.';
+    } elseif ($formEmail !== '' && !filter_var($formEmail, FILTER_VALIDATE_EMAIL)) {
+        $submitError = 'Format alamat email tidak valid.';
     } else {
         try {
             $stmt = $db->prepare("INSERT INTO testimoni (nama, email, rating, pesan, status) VALUES (?, ?, ?, ?, 'pending')");
-            $stmt->execute([$nama, $email, $rating, $pesan]);
-            $submitSuccess = true;
+            $stmt->execute([mb_substr($formNama, 0, 100), mb_substr($formEmail, 0, 100), $formRating, $formPesan]);
+            $_SESSION['last_testimoni_at'] = time();
+            $_SESSION['testi_csrf'] = bin2hex(random_bytes(32));
+            header('Location: testimoni.php?sent=1');
+            exit;
         } catch (PDOException $e) {
             $submitError = 'Gagal mengirim testimoni. Silakan coba lagi.';
         }
     }
 }
+
+include 'header.php';
 
 // Fetch approved testimonials
 try {
@@ -169,16 +205,20 @@ if ($totalReviews > 0) {
 
         <form method="POST" action="" class="space-y-5">
             <input type="hidden" name="submit_testimoni" value="1">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['testi_csrf']); ?>">
+            <input type="text" name="website_url" value="" class="hidden" tabindex="-1" autocomplete="off">
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-2">Nama Anda <span class="text-red-400">*</span></label>
-                    <input type="text" name="nama" required placeholder="Masukkan nama Anda"
+                    <input type="text" name="nama" required maxlength="100" placeholder="Masukkan nama Anda"
+                        value="<?php echo htmlspecialchars($formNama); ?>"
                         class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all">
                 </div>
                 <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-2">Email <span class="text-gray-400 font-normal">(Opsional)</span></label>
-                    <input type="email" name="email" placeholder="email@contoh.com"
+                    <input type="email" name="email" maxlength="100" placeholder="email@contoh.com"
+                        value="<?php echo htmlspecialchars($formEmail); ?>"
                         class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all">
                 </div>
             </div>
@@ -186,19 +226,17 @@ if ($totalReviews > 0) {
             <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-2">Rating <span class="text-red-400">*</span></label>
                 <div class="star-rating" id="starRating">
-                    <input type="hidden" name="rating" id="ratingInput" value="5">
-                    <i class="fas fa-star star active" data-value="1"></i>
-                    <i class="fas fa-star star active" data-value="2"></i>
-                    <i class="fas fa-star star active" data-value="3"></i>
-                    <i class="fas fa-star star active" data-value="4"></i>
-                    <i class="fas fa-star star active" data-value="5"></i>
+                    <input type="hidden" name="rating" id="ratingInput" value="<?php echo (int)$formRating; ?>">
+                    <?php for ($r = 1; $r <= 5; $r++): ?>
+                        <i class="fas fa-star star <?php echo $r <= $formRating ? 'active' : ''; ?>" data-value="<?php echo $r; ?>"></i>
+                    <?php endfor; ?>
                 </div>
             </div>
 
             <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-2">Pesan <span class="text-red-400">*</span></label>
-                <textarea name="pesan" rows="4" required placeholder="Ceritakan pengalaman Anda..."
-                    class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all resize-none"></textarea>
+                <textarea name="pesan" rows="4" required maxlength="1000" placeholder="Ceritakan pengalaman Anda..."
+                    class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition-all resize-none"><?php echo htmlspecialchars($formPesan); ?></textarea>
             </div>
 
             <button type="submit"

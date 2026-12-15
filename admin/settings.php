@@ -738,21 +738,6 @@ if ($activeTab === 'delivery') {
         }
     }
 
-    // Function untuk update footer
-    function updateFooter() {
-        fetch('get_footer.php')
-            .then(response => response.text())
-            .then(html => {
-                const footerElement = document.querySelector('footer');
-                if (footerElement) {
-                    footerElement.outerHTML = html;
-                }
-            })
-            .catch(error => {
-                console.error('Error updating footer:', error);
-            });
-    }
-
     // Function untuk menampilkan alert
     function showAlert(message, isSuccess) {
         // Create alert element
@@ -823,11 +808,6 @@ if ($activeTab === 'delivery') {
                 .then(response => response.json())
                 .then(data => {
                     showAlert(data.message, data.success);
-                    
-                    // Jika sukses dan form adalah footer, update footer
-                    if (data.success && form.closest('#footer')) {
-                        updateFooter();
-                    }
                 })
                 .catch(error => {
                     console.error('Error:', error);

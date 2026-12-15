@@ -51,45 +51,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     <title>Ubah Password - IDEW BAKERY</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+    </style>
 </head>
 <body class="bg-gray-50">
     <div class="min-h-screen flex">
-        <!-- Sidebar -->
-        <aside class="w-64 bg-slate-800 text-white fixed h-screen">
-            <div class="p-6">
-                <h4 class="text-xl font-bold">IDEW BAKERY</h4>
-                <p class="text-slate-400 text-sm">Admin Dashboard</p>
-            </div>
-            <nav class="mt-6">
-                <a href="index.php" class="flex items-center px-6 py-3 text-slate-300 hover:bg-slate-700 transition-colors">
-                    <i class="fa-solid fa-chart-line w-5 h-5 mr-3"></i>
-                    <span>Dashboard</span>
-                </a>
-                <a href="kelola.php" class="flex items-center px-6 py-3 text-slate-300 hover:bg-slate-700 transition-colors">
-                    <i class="fa-solid fa-box w-5 h-5 mr-3"></i>
-                    <span>Kelola Produk</span>
-                </a>
-                <a href="tambah.php" class="flex items-center px-6 py-3 text-slate-300 hover:bg-slate-700 transition-colors">
-                    <i class="fa-solid fa-plus-circle w-5 h-5 mr-3"></i>
-                    <span>Tambah Kue</span>
-                </a>
-                <a href="kategori.php" class="flex items-center px-6 py-3 text-slate-300 hover:bg-slate-700 transition-colors">
-                    <i class="fa-solid fa-tags w-5 h-5 mr-3"></i>
-                    <span>Kategori</span>
-                </a>
-                <a href="testimoni.php" class="flex items-center px-6 py-3 text-slate-300 hover:bg-slate-700 transition-colors">
-                    <i class="fa-solid fa-comments w-5 h-5 mr-3"></i>
-                    <span>Testimoni</span>
-                </a>
-                <a href="settings.php" class="flex items-center px-6 py-3 text-slate-300 hover:bg-slate-700 transition-colors">
-                    <i class="fa-solid fa-cog w-5 h-5 mr-3"></i>
-                    <span>Pengaturan</span>
-                </a>
-            </nav>
-        </aside>
+        <?php include 'includes/sidebar.php'; ?>
 
         <!-- Main Content -->
-        <main class="ml-64 flex-1">
+        <main id="mainContent" class="ml-64 flex-1 transition-all duration-300">
             <!-- Header -->
             <div class="bg-white shadow">
                 <div class="max-w-7xl mx-auto px-4 py-6">
@@ -191,6 +163,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         </main>
     </div>
 
+    <?php include 'includes/sidebar_js.php'; ?>
     <script>
     function togglePassword(inputId) {
         const input = document.getElementById(inputId);
